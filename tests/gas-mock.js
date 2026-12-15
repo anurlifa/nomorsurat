@@ -8,11 +8,14 @@ const path = require('path');
 function buatSheet(nama) {
   let data = [];           // array baris, tiap baris array nilai
   let maxRows = 1000;
+  let maxCols = 26;
   const sh = {
     nama,
     _data: () => data,
     getName: () => nama,
     getMaxRows: () => maxRows,
+    getMaxColumns: () => maxCols,
+    insertColumnsAfter: (c, n) => { maxCols += n; },
     insertRowsAfter: (r, n) => { maxRows += n; },
     getLastRow: () => {
       for (let i = data.length - 1; i >= 0; i--) if (data[i] && data[i].some((v) => v !== '' && v !== undefined)) return i + 1;
@@ -21,6 +24,7 @@ function buatSheet(nama) {
     setFrozenRows: () => {},
     deleteRow: (r) => { data.splice(r - 1, 1); maxRows--; },
     getRange: (r, c, nr = 1, nc = 1) => {
+      if (c + nc - 1 > maxCols) throw new Error(`Kolom di luar ukuran sheet ${nama}`);
       if (r < 1 || r + nr - 1 > maxRows) throw new Error(`Range di luar ukuran sheet ${nama}: baris ${r}+${nr} > ${maxRows}`);
       const range = {
         setNumberFormat: () => range,
@@ -40,6 +44,7 @@ function buatSheet(nama) {
           return range;
         },
         setValue: (v) => range.setValues([[v]]),
+        getValue: () => range.getValues()[0][0],
       };
       return range;
     },
@@ -87,7 +92,7 @@ function buatKonteks(opsi = {}) {
   };
   vm.createContext(ctx);
   const kode = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
-  vm.runInContext(kode + '\n;globalThis.__api = { pasang, doPost, doGet, proses, hitungAlokasi, formatNomor };', ctx);
+  vm.runInContext(kode + '\n;globalThis.__api = { pasang, doPost, doGet, proses, hitungAlokasi, formatNomor, tebakJenis, SKEMA, KATA_KUNCI_AWAL };', ctx);
   const api = ctx.__api;
   return {
     api, jam, spreadsheet,

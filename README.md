@@ -56,8 +56,10 @@ Versi: **Versi baru** → **Terapkan**. URL tetap sama, `config.js` tidak perlu 
 ---
 
 ## Alur penggunaan
-1. **Pemohon** mengisi formulir (nama, status, prodi, tanggal surat, jenis surat, keperluan, tujuan, atas nama)
+1. **Pemohon** mengisi formulir (nama, status, prodi, tanggal surat, keperluan, tujuan, atas nama)
    dan mendapat **kode lacak** untuk cek status & melihat nomor di halaman *Cek Status*.
+   Pemohon **tidak memilih jenis surat**: sistem menebaknya dari kata-kata di keperluan
+   (kata kunci tiap jenis dapat diatur di menu *Jenis Surat*), lalu admin memastikannya saat memeriksa.
 2. **Admin/Dekan** memeriksa: **setujui** (nomor langsung terbit), **ubah** lalu setujui, atau **tolak** dengan alasan.
 3. Admin/Dekan dapat **membuat nomor langsung** tanpa permohonan, dan **membatalkan** nomor (nomor kembali jadi cadangan).
 4. **Buku Agenda** dapat diunduh sebagai CSV (Excel). Seluruh data juga dapat dilihat langsung di Google Sheet.

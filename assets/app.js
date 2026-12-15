@@ -62,10 +62,11 @@ function formSuratHtml(info, d = {}, opsi = {}) {
     <label>Kontak (No. HP / email) <input name="kontak" maxlength="150" value="${esc(d.kontak)}" placeholder="opsional"></label>
     <label>Tanggal surat * <input type="date" name="tanggal_surat" required value="${esc(d.tanggal_surat || info.hari_ini)}">
       <small>Tanggal yang tertera pada surat. Boleh tanggal yang sudah lewat.</small></label>
-    <label>Jenis surat * <select name="jenis_id" required><option value="">— pilih —</option>${jenisHtml}</select>
-      <small>Pilih sesuai keperluan surat. Kode ini menjadi bagian nomor, mis. …/${esc(info.kode_fakultas)}/<b>KL</b>/2026.</small></label>
+    ${opsi.tanpaJenis ? '' : `<label>Jenis surat * <select name="jenis_id" required><option value="">— pilih —</option>${jenisHtml}</select>
+      <small id="saran-jenis">${opsi.saran ? esc(opsi.saran) : 'Kode ini menjadi bagian nomor, mis. …/' + esc(info.kode_fakultas) + '/<b>KL</b>/2026.'}</small></label>`}
   </div>
-  <label>Keperluan / perihal surat * <textarea name="keperluan" required rows="2" maxlength="500" placeholder="mis. Undangan rapat koordinasi kurikulum">${esc(d.keperluan)}</textarea></label>
+  <label>Keperluan / perihal surat * <textarea name="keperluan" required rows="2" maxlength="500" placeholder="mis. Surat tugas sebagai penguji skripsi / Undangan rapat koordinasi kurikulum / Peminjaman aula">${esc(d.keperluan)}</textarea>
+    ${opsi.tanpaJenis ? '<small>Tuliskan sejelas mungkin (mis. jenis kegiatan dan peran Anda). Jenis surat akan ditentukan otomatis dan diperiksa admin.</small>' : ''}</label>
   <div class="grid2">
     <label>Ditujukan kepada / untuk <input name="tujuan" maxlength="300" value="${esc(d.tujuan)}" placeholder="opsional, mis. Seluruh dosen Teknik Industri"></label>
     <label>Atas nama (khusus surat tugas) <input name="atas_nama" maxlength="300" value="${esc(d.atas_nama)}" placeholder="nama yang ditugaskan"></label>

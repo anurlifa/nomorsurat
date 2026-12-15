@@ -47,7 +47,7 @@
         <dt>Nama pemohon</dt><dd>${esc(s.nama_pemohon)} (${esc(s.status_pemohon)})</dd>
         <dt>Program studi</dt><dd>${esc(s.prodi)}</dd>
         <dt>Tanggal surat</dt><dd>${tglIndo(s.tanggal_surat)}</dd>
-        <dt>Jenis surat</dt><dd>${esc(s.kode_jenis + ' — ' + s.uraian_jenis)}</dd>
+        <dt>Jenis surat</dt><dd>${s.kode_jenis ? esc(s.kode_jenis + ' — ' + s.uraian_jenis) : '<span class="muted">ditentukan admin saat pemeriksaan</span>'}</dd>
         <dt>Keperluan</dt><dd>${esc(s.keperluan)}</dd>
         <dt>Ditujukan kepada</dt><dd>${esc(s.tujuan)}</dd>
         ${s.atas_nama ? `<dt>Atas nama</dt><dd>${esc(s.atas_nama)}</dd>` : ''}

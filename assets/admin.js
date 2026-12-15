@@ -19,6 +19,30 @@ function ambilFlash() {
   sessionStorage.removeItem('ns_flash');
   return f ? alertHtml(f.pesan, f.jenis) : '';
 }
+function kodeJenis(s) { return s.kode_jenis ? esc(s.kode_jenis) : '<i class="muted">belum</i>'; }
+
+/** Saran jenis surat otomatis saat keperluan diketik (selama admin belum memilih sendiri). */
+function pasangTebakJenis(form) {
+  const sel = form.querySelector('[name=jenis_id]'), ket = form.querySelector('[name=keperluan]');
+  const saran = document.getElementById('saran-jenis');
+  if (!sel || !ket) return;
+  let manual = false, waktu = null, urut = 0;
+  sel.addEventListener('change', () => { manual = true; });
+  ket.addEventListener('input', () => {
+    clearTimeout(waktu);
+    waktu = setTimeout(async () => {
+      if (manual || ket.value.trim().length < 4) return;
+      const ke = ++urut;
+      try {
+        const t = await api('tebakJenis', { keperluan: ket.value, tujuan: (form.querySelector('[name=tujuan]') || {}).value || '' });
+        if (ke !== urut || manual) return;
+        if (t) { sel.value = String(t.jenis_id); saran.textContent = 'Saran otomatis: ' + t.kode + ' — ' + t.uraian + ' (kata cocok: ' + t.cocok.join(', ') + '). Ubah bila kurang tepat.'; }
+        else saran.textContent = 'Tidak ada kata kunci yang cocok — pilih jenis surat secara manual.';
+      } catch (_) { /* abaikan */ }
+    }, 700);
+  });
+}
+
 function pergi(hash) { if (location.hash === hash) rute(); else location.hash = hash; }
 function rangkum(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; }
 
@@ -106,7 +130,7 @@ async function halDasbor() {
   ${d.menunggu.length ? `<table class="tabel"><tr><th>Diajukan</th><th>Pemohon</th><th>Prodi</th><th>Tgl surat</th><th>Jenis</th><th>Keperluan</th><th></th></tr>
     ${d.menunggu.map((s) => `<tr><td>${esc(s.dibuat_at)}</td><td>${esc(s.nama_pemohon)}<br><small class="muted">${esc(s.status_pemohon)}</small></td>
       <td>${esc(s.prodi)}</td><td>${tglIndo(s.tanggal_surat)}${s.tanggal_surat > INFO.hari_ini ? '<br><small class="badge badge-menunggu">akan datang</small>' : ''}</td>
-      <td>${esc(s.kode_jenis)}</td><td>${esc(rangkum(s.keperluan, 70))}</td>
+      <td>${kodeJenis(s)}</td><td>${esc(rangkum(s.keperluan, 70))}</td>
       <td><a class="btn btn-kecil btn-utama" href="#surat/${s.id}">Periksa</a></td></tr>`).join('')}</table>`
     : '<p class="muted">Tidak ada permohonan yang menunggu.</p>'}</div>
   <div class="card"><h2>Nomor terbit terakhir</h2>
@@ -127,7 +151,7 @@ async function halDaftar(_, q) {
     <button class="btn">Tampilkan</button></form>
   <div class="card">${list.length ? `<table class="tabel"><tr><th>Diajukan</th><th>Pemohon</th><th>Prodi</th><th>Tgl surat</th><th>Jenis</th><th>Keperluan</th><th>Status</th><th>Nomor</th><th></th></tr>
     ${list.map((s) => `<tr><td>${esc(s.dibuat_at)}${s.sumber === 'langsung' ? '<br><small class="muted">dibuat langsung</small>' : ''}</td>
-      <td>${esc(s.nama_pemohon)}</td><td>${esc(s.prodi)}</td><td>${tglIndo(s.tanggal_surat)}</td><td>${esc(s.kode_jenis)}</td>
+      <td>${esc(s.nama_pemohon)}</td><td>${esc(s.prodi)}</td><td>${tglIndo(s.tanggal_surat)}</td><td>${kodeJenis(s)}</td>
       <td>${esc(rangkum(s.keperluan, 60))}</td><td>${labelStatus(s.status)}</td><td>${esc(s.nomor_surat)}</td>
       <td><a class="btn btn-kecil" href="#surat/${s.id}">Buka</a></td></tr>`).join('')}</table>` : '<p class="muted">Tidak ada data.</p>'}</div>`;
   document.getElementById('f').onsubmit = (e) => {
@@ -148,7 +172,7 @@ async function halSurat(id) {
   ${p ? (p.galat ? `<div class="card card-peringatan"><b>Belum dapat diberi nomor:</b> ${esc(p.galat)}</div>`
     : `<div class="card card-info">Bila disetujui sekarang, nomor yang akan diterbitkan: <b>${esc(p.nomor_surat)}</b> <small class="muted">(${CARA[p.cara]})</small></div>`) : ''}
   <div class="card"><form id="f">
-  ${bisaUbah ? `${formSuratHtml(INFO, s)}
+  ${bisaUbah ? `${formSuratHtml(INFO, s, { saran: s.status === 'menunggu' ? (s.jenis_saran || 'Periksa kembali jenis surat sebelum menyetujui.') : '' })}
     <label>Catatan admin (alasan penolakan / catatan perubahan — terlihat oleh pemohon)
       <textarea name="catatan_admin" rows="2">${esc(s.catatan_admin)}</textarea></label>
     <div class="aksi">${s.status === 'menunggu'
@@ -167,6 +191,7 @@ async function halSurat(id) {
   </form></div>
   ${log.length ? `<div class="card"><h2>Riwayat</h2><table class="tabel">${log.map((l) => `<tr><td>${esc(l.waktu)}</td><td>${esc(l.pengguna)}</td><td>${esc(l.aksi)}</td><td>${esc(l.detail)}</td></tr>`).join('')}</table></div>` : ''}`;
 
+  if (s.status === 'menunggu') pasangTebakJenis(document.getElementById('f'));
   saatKirim(document.getElementById('f'), async (d, aksi) => {
     if (aksi === 'tolak') {
       if (!d.catatan_admin) throw new Error('Isi alasan penolakan pada kolom catatan admin.');
@@ -195,6 +220,7 @@ async function halBuat() {
   <div class="card"><form id="f">${formSuratHtml(INFO, { nama_pemohon: SAYA.nama, status_pemohon: 'Tendik' })}
     <label>Catatan (opsional) <textarea name="catatan_admin" rows="2"></textarea></label>
     <div class="aksi"><button class="btn btn-utama">Terbitkan Nomor</button></div></form></div>`;
+  pasangTebakJenis(document.getElementById('f'));
   saatKirim(document.getElementById('f'), async (d) => {
     const r = await api('buatLangsung', { data: d });
     flash(`Nomor surat berhasil dibuat: <b>${esc(r.nomor_surat)}</b>`);
@@ -271,11 +297,14 @@ async function halJenis(id) {
     <label>Bidang <input name="bidang" list="daftar-bidang" value="${esc(j.bidang)}"></label>
     <datalist id="daftar-bidang">${bidang.map((b) => `<option value="${esc(b)}">`).join('')}</datalist>
     <label>Contoh penggunaan <input name="contoh" value="${esc(j.contoh)}" style="min-width:16em"></label>
+    <label style="flex-basis:100%">Kata kunci penebak otomatis (pisahkan dengan koma)
+      <textarea name="kata_kunci" rows="2" placeholder="mis. penguji, sidang skripsi, ujian akhir">${esc(j.kata_kunci)}</textarea>
+      <small>Bila kata/frasa ini muncul di keperluan permohonan, jenis ini disarankan otomatis. Frasa beberapa kata berbobot lebih besar; tambahkan <code>*angka</code> untuk bobot khusus, mis. <code>undangan*3</code>.</small></label>
     <label class="cek"><input type="checkbox" name="aktif" ${j.aktif ? 'checked' : ''}> Aktif</label>
     <button class="btn btn-utama">Simpan</button> ${j.id ? '<a href="#jenis">batal</a>' : ''}
   </form></div>
-  <div class="card"><table class="tabel"><tr><th>Kode</th><th>Uraian</th><th>Contoh penggunaan</th><th>Bidang</th><th>Status</th><th>Dipakai</th><th></th></tr>
-  ${list.sort((a, b) => b.aktif - a.aktif || a.urutan - b.urutan).map((x) => `<tr><td><b>${esc(x.kode)}</b></td><td>${esc(x.uraian)}</td><td>${esc(x.contoh)}</td><td>${esc(x.bidang)}</td>
+  <div class="card"><table class="tabel"><tr><th>Kode</th><th>Uraian</th><th>Contoh penggunaan</th><th>Kata kunci</th><th>Bidang</th><th>Status</th><th>Dipakai</th><th></th></tr>
+  ${list.sort((a, b) => b.aktif - a.aktif || a.urutan - b.urutan).map((x) => `<tr><td><b>${esc(x.kode)}</b></td><td>${esc(x.uraian)}</td><td>${esc(x.contoh)}</td><td><small class="muted">${esc(rangkum(x.kata_kunci, 80))}</small></td><td>${esc(x.bidang)}</td>
     <td>${x.aktif ? 'Aktif' : '<span class="muted">Nonaktif</span>'}</td><td>${x.dipakai}</td><td><a class="btn btn-kecil" href="#jenis/${x.id}">Ubah</a></td></tr>`).join('')}</table></div>`;
   saatKirim(document.getElementById('f'), async (d) => {
     await api('jenisSimpan', { data: Object.assign(d, { aktif: !!d.aktif }) });

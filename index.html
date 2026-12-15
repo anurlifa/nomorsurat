@@ -37,7 +37,7 @@
   const pesan = document.getElementById('pesan');
   try {
     const info = await api('info');
-    document.getElementById('kolom').innerHTML = formSuratHtml(info);
+    document.getElementById('kolom').innerHTML = formSuratHtml(info, {}, { tanpaJenis: true });
     document.getElementById('format').innerHTML = `Format nomor: <code>nomorUrut/${esc(info.kode_universitas)}/${esc(info.kode_fakultas)}/jenisSurat/tahun</code>`;
     document.getElementById('form').classList.remove('hidden');
   } catch (e) {

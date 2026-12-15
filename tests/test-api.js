@@ -56,8 +56,11 @@ const slot = k.spreadsheet.getSheetByName('SlotNomor')._data().slice(1)
 cek('nomor terpakai urut sesuai tanggal', slot.every((s, i) => i === 0 || slot[i - 1].tgl <= s.tgl), true);
 
 // --- alur permohonan publik ---
-const kode = P({ aksi: 'ajukan', data: Object.assign(isi('2026-08-07', 'AK.IId'), { nama_pemohon: 'Budi', kontak: '0812' }) }).kode_lacak;
+const kode = P({ aksi: 'ajukan', data: Object.assign(isi('2026-08-07'), { jenis_id: '', nama_pemohon: 'Budi', kontak: '0812', keperluan: 'ST pembimbing PKM' }) }).kode_lacak;
 cek('cek status menunggu', P({ aksi: 'cek', kode }).status, 'menunggu');
+cek('jenis saran tidak ditampilkan ke pemohon', P({ aksi: 'cek', kode }).kode_jenis, '');
+cek('jenis ditebak otomatis', A('dasbor').menunggu[0].kode_jenis, 'AK.IId');
+cek('alasan saran tersimpan', A('dasbor').menunggu[0].jenis_saran, 'Saran otomatis: AK.IId (kata cocok: pembimbing pkm, pkm)');
 const sid = A('dasbor').menunggu[0].id;
 const det = A('detailSurat', { id: sid });
 cek('pratinjau 7 Agt (antara 111 dan 115)', det.pratinjau.nomor_surat, '112/071073/FT/AK.IId/2026');
@@ -72,6 +75,38 @@ cek('ganti jenis → nomor ikut', P({ aksi: 'cek', kode }).nomor_surat, '112/071
 A('batalkan', { id: sid });
 cek('batalkan', P({ aksi: 'cek', kode }).status, 'dibatalkan');
 cek('nomor dibatalkan dipakai ulang', no(buat('2026-08-07')), '112');
+
+// --- penebak jenis surat ---
+const kasus = {
+  'Undangan rapat koordinasi kurikulum': 'UD',
+  'Surat tugas penguji skripsi a.n. Budi': 'AK.IIe',
+  'ST pembimbing skripsi mahasiswa TI': 'AK.IId',
+  'Surat tugas sebagai narasumber pelatihan Python': 'AK.Vf',
+  'Kepanitiaan PMB 2026': 'AK.Vf',
+  'Surat tugas mengikuti workshop OBE': 'AK.IIm',
+  'Peminjaman aula untuk seminar': 'SP',
+  'Surat keterangan aktif kuliah': 'KM',
+  'Pembayaran honor asisten praktikum': 'KU',
+  'Akreditasi prodi Teknik Industri (LAM Teknik)': 'KL',
+  'Surat tugas dosen pendamping lomba robotik mahasiswa': 'AK.IIf',
+  'Pengajuan HAKI aplikasi': 'AK.IIId',
+  'ST perjalanan dinas ke Surabaya': null,
+  'Pengabdian kepada masyarakat di desa X': 'AK.IVc',
+  'Reviewer jurnal nasional': 'AK.Vj',
+  'Surat tugas KKN tematik': 'AK.IIc',
+  'Menjadi juri lomba karya tulis': 'AK.Vf',
+  'Mengajar mata kuliah Basis Data': 'AK.IIa',
+  'xyz abc': null,
+};
+const jenisSheet = A('jenisDaftar');
+Object.keys(kasus).forEach((t) => {
+  const h = A('tebakJenis', { keperluan: t });
+  cek('tebak: ' + t, h ? h.kode : null, kasus[t]);
+});
+cek('kata kunci ikut tersimpan', jenisSheet.find((j) => j.kode === 'UD').kata_kunci.indexOf('undangan*3') >= 0, true);
+const jUD = jenisSheet.find((j) => j.kode === 'KU');
+A('jenisSimpan', { data: Object.assign({}, jUD, { kata_kunci: jUD.kata_kunci + ', perjalanan dinas*2' }) });
+cek('kata kunci baru dari admin langsung dipakai', A('tebakJenis', { keperluan: 'ST perjalanan dinas ke Surabaya' }).kode, 'KU');
 
 // --- tujuan opsional ---
 const kodeTanpaTujuan = P({ aksi: 'ajukan', data: Object.assign(isi('2026-12-15'), { tujuan: '' }) }).kode_lacak;
@@ -107,6 +142,20 @@ buat('2026-12-30');
 cek('2027 mulai dari 1 (1 Jan Jumat 1–3, 2 Jan Sabtu 4–5)', no(buat('2027-01-04')), '6');
 cek('mundur 1 Jan 2027', no(buat('2027-01-01')), '1');
 cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
+
+// --- migrasi Sheet versi lama (tanpa kolom kata_kunci & jenis_saran) ---
+{
+  const lama = buatKonteks({ sekarang: '2026-12-15' });
+  const S = lama.api.SKEMA;
+  const simpan = { j: S.JenisSurat.slice(), s: S.Surat.slice() };
+  S.JenisSurat.pop(); S.Surat.pop();          // tiru struktur lama
+  lama.api.pasang();
+  const sh = lama.spreadsheet.getSheetByName('JenisSurat');
+  S.JenisSurat.splice(0, S.JenisSurat.length, ...simpan.j); S.Surat.splice(0, S.Surat.length, ...simpan.s);
+  cek('sheet lama belum punya kata kunci', sh._data()[0].length, 7);
+  const r = lama.panggil({ aksi: 'ajukan', data: Object.assign(isi('2026-12-15'), { keperluan: 'Undangan rapat dosen' }) });
+  cek('migrasi otomatis: kolom & kata kunci terisi', [r.ok, sh._data()[0][7], sh._data().find((x) => x[1] === 'UD')[7]], [true, 'kata_kunci', 'undangan*3, mengundang*3, undangan rapat, rapat, pertemuan']);
+}
 
 console.log(gagal ? `\n${gagal} pengujian GAGAL` : '\nSemua pengujian lulus');
 process.exit(gagal ? 1 : 0);

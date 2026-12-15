@@ -24,10 +24,10 @@ const SESI_DETIK = 6 * 60 * 60; // sesi login admin: 6 jam sejak aktivitas terak
 
 const SKEMA = {
   Pengaturan: ['kunci', 'nilai'],
-  JenisSurat: ['id', 'kode', 'uraian', 'contoh', 'bidang', 'urutan', 'aktif'],
+  JenisSurat: ['id', 'kode', 'uraian', 'contoh', 'bidang', 'urutan', 'aktif', 'kata_kunci'],
   Surat: ['id', 'kode_lacak', 'sumber', 'nama_pemohon', 'status_pemohon', 'kontak', 'prodi', 'tanggal_surat',
     'jenis_id', 'keperluan', 'tujuan', 'atas_nama', 'status', 'catatan_admin', 'nomor_surat', 'slot_id',
-    'diproses_oleh', 'diproses_at', 'dibuat_at'],
+    'diproses_oleh', 'diproses_at', 'dibuat_at', 'jenis_saran'],
   SlotNomor: ['id', 'tahun', 'nomor_urut', 'sisipan', 'tanggal', 'status', 'surat_id'],
   Pengguna: ['id', 'username', 'nama', 'peran', 'salt', 'hash'],
   Log: ['waktu', 'pengguna', 'surat_id', 'aksi', 'detail'],
@@ -80,6 +80,54 @@ const KODE_SURAT = [
   ["UM","Lain-lain","","Lain-lain"],
 ];
 
+// Kata kunci untuk menebak jenis surat dari isian "keperluan" (dapat diubah di menu Jenis Surat).
+// Pisahkan dengan koma. Frasa beberapa kata otomatis berbobot lebih besar;
+// tambahkan *angka untuk mengatur bobot sendiri, mis. "undangan*3".
+const KATA_KUNCI_AWAL = {
+  'AK.Ia': 'studi lanjut, tugas belajar, izin belajar, pendidikan formal, kuliah s2, kuliah s3',
+  'AK.Ib': 'prajabatan, diklat prajabatan, latsar, orientasi pegawai baru',
+  'AK.IIa': 'perkuliahan, mengajar, pengampu, dosen pengampu, mata kuliah, praktikum, asisten praktikum, tutorial, microteaching, kuliah lapangan, team teaching, beban mengajar, jadwal kuliah',
+  'AK.IIb': 'pembimbing seminar, membimbing seminar, bimbingan seminar',
+  'AK.IIc': 'kkn, pkl, ppl, magang, praktik kerja lapangan, praktek kerja lapangan, kerja praktek, kerja praktik, pembimbing lapangan, pembimbing pkl, pembimbing magang, pembimbing kkn',
+  'AK.IId': 'skripsi, tesis, disertasi, tugas akhir, sempro, seminar proposal, pembimbing skripsi, pembimbing tugas akhir, pembimbing pkm, pkm, bimbingan skripsi, laporan akhir studi, penguji sempro, penguji seminar proposal',
+  'AK.IIe': 'penguji, menguji, penguji skripsi, sidang skripsi, ujian skripsi, ujian akhir, sidang tugas akhir, ujian tugas akhir, ujian komprehensif, penguji tugas akhir',
+  'AK.IIf': 'perwalian, dosen wali, pembina, membina, pembina ukm, pembina himpunan, pendamping lomba, dosen pendamping, pendamping mahasiswa, pembimbing lomba, pembimbing ukm',
+  'AK.IIg': 'kurikulum, pengembangan kurikulum, program kuliah, rps, penyusunan rps, silabus',
+  'AK.IIh': 'bahan ajar, buku ajar, modul, modul praktikum, diktat, bahan kuliah, buku umkm, menyusun buku',
+  'AK.IIi': 'orasi ilmiah, orasi',
+  'AK.IIj': 'pimpinan perguruan tinggi, rektor, wakil rektor',
+  'AK.IIk': 'membimbing dosen, pembimbing dosen, mentor dosen, dosen junior',
+  'AK.IIl': 'detasering, pencangkokan',
+  'AK.IIm': 'pekerti, applied approach, pelatihan, workshop, bimtek, bimbingan teknis, diklat, kursus, pengembangan diri, peserta pelatihan, peserta workshop, mengikuti pelatihan, mengikuti workshop',
+  'AK.IIIa': 'karya ilmiah, artikel, jurnal, prosiding, publikasi, book chapter, pemakalah, presentasi makalah, konferensi, conference, penelitian, hibah penelitian, laporan penelitian',
+  'AK.IIIb': 'terjemahan, menerjemahkan, penerjemah, menyadur',
+  'AK.IIIc': 'editor, penyunting, menyunting, editor jurnal, pengelola jurnal, mengelola jurnal, dewan redaksi, redaksi',
+  'AK.IIId': 'haki, hki, paten, hak cipta, kekayaan intelektual',
+  'AK.IIIe': 'karya teknologi, rancangan teknologi, karya seni, prototipe, purwarupa',
+  'AK.IVa': 'jabatan, kaprodi, ketua program studi, sekretaris program studi, kepala laboratorium, kepala lab',
+  'AK.IVb': 'pengembangan hasil penelitian, hilirisasi, penerapan hasil penelitian',
+  'AK.IVc': 'pengabdian, pengabdian kepada masyarakat, pengabdian masyarakat, abdimas, penyuluhan, ceramah, penataran, sosialisasi, pelatihan masyarakat',
+  'AK.IVd': 'pelayanan masyarakat, pelayanan kepada masyarakat, bakti sosial, baksos',
+  'AK.IVe': 'karya pengabdian, artikel pengabdian, jurnal pengabdian, laporan pengabdian',
+  'AK.Va': 'senat, anggota senat, badan perguruan tinggi',
+  'AK.Vb': 'lembaga pemerintahan, kementerian, pemerintah daerah, pemda',
+  'AK.Vc': 'organisasi profesi, anggota profesi, asosiasi, aptikom',
+  'AK.Vd': 'mewakili, perwakilan, mewakili universitas, mewakili fakultas, mewakili perguruan tinggi',
+  'AK.Ve': 'delegasi, delegasi nasional, pertemuan internasional',
+  'AK.Vf': 'narasumber, pemateri, pembicara, moderator, keynote, juri, panitia, kepanitiaan, anggota panitia, ketua panitia, sekretaris panitia, penunjang tri dharma, seminar, webinar, peserta seminar, mengikuti seminar, narasumber pelatihan, narasumber workshop, narasumber seminar, pemateri pelatihan, pemateri workshop, pemateri seminar',
+  'AK.Vg': 'penghargaan, tanda jasa, award, satyalancana',
+  'AK.Vh': 'buku slta, buku sma, buku sekolah',
+  'AK.Vi': 'olahraga, humaniora, atlet, pertandingan',
+  'AK.Vj': 'review, reviewer, mereview, penilai, tim penilai, asesor, penelaah, reviewer jurnal, review jurnal, reviewer artikel, reviewer hibah',
+  'KL': 'kelembagaan, akreditasi, kerjasama, kerja sama, mou, moa, borang, visitasi, ban pt, lam, audit mutu, ami, renstra, laporan kinerja',
+  'KM': 'kemahasiswaan, mahasiswa, beasiswa, aktif kuliah, keterangan aktif, dispensasi, cuti akademik, lomba, kompetisi, bem, himpunan, ukm, ormawa, kegiatan mahasiswa, rekomendasi, izin kegiatan',
+  'KP': 'kepegawaian, pegawai, cuti pegawai, cuti tahunan, kenaikan pangkat, jabatan fungsional, jafung, serdos, sertifikasi dosen, homebase, pensiun, mutasi, pengangkatan, kontrak kerja, rekrutmen, lamaran kerja',
+  'KU': 'keuangan, honor, honorarium, pembayaran, pembayaran honor, ukt, spp, anggaran, dana, biaya, pencairan, pencairan dana, kwitansi, rab, tagihan, uang transport',
+  'SP': 'sarana, prasarana, sarana prasarana, peminjaman, pinjam, ruang, ruangan, gedung, aula, kendaraan, mobil, inventaris, perbaikan, pengadaan, fasilitas, proyektor, peminjaman ruang, peminjaman aula',
+  'UD': 'undangan*3, mengundang*3, undangan rapat, rapat, pertemuan',
+  'UM': '',
+};
+
 // ============================================================================
 //  PEMASANGAN (jalankan sekali dari editor Apps Script)
 // ============================================================================
@@ -110,7 +158,7 @@ function pasang() {
 
   const J = new Tabel('JenisSurat');
   if (J.semua().length === 0) {
-    J.tambahBanyak(KODE_SURAT.map((k, i) => ({ kode: k[0], uraian: k[1], contoh: k[2], bidang: k[3], urutan: i + 1, aktif: 1 })));
+    J.tambahBanyak(KODE_SURAT.map((k, i) => ({ kode: k[0], uraian: k[1], contoh: k[2], bidang: k[3], urutan: i + 1, aktif: 1, kata_kunci: KATA_KUNCI_AWAL[k[0]] || '' })));
   }
   const U = new Tabel('Pengguna');
   if (U.semua().length === 0) {
@@ -132,11 +180,62 @@ function doPost(e) {
   let hasil;
   try {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    pastikanKolomBaru();
     hasil = { ok: true, data: proses(req) };
   } catch (err) {
     hasil = { ok: false, galat: err.message || String(err), kode: err.kode || '' };
   }
   return keluaran(hasil);
+}
+
+/**
+ * Pembaruan struktur otomatis untuk Sheet yang dipasang dengan versi lama:
+ * menambah judul kolom baru dan mengisi kata kunci awal.
+ */
+function pastikanKolomBaru() {
+  const cache = CacheService.getScriptCache();
+  const versi = 'skema-' + Object.keys(SKEMA).map((k) => SKEMA[k].length).join('.');
+  if (cache.get(versi)) return;
+  const s = ss();
+  Object.keys(SKEMA).forEach((nama) => {
+    const sh = s.getSheetByName(nama);
+    if (!sh) return;
+    const n = SKEMA[nama].length;
+    if (sh.getMaxColumns() < n) sh.insertColumnsAfter(sh.getMaxColumns(), n - sh.getMaxColumns());
+    if (String(sh.getRange(1, n).getValue()) === SKEMA[nama][n - 1]) return;
+    sh.getRange(1, n, sh.getMaxRows(), 1).setNumberFormat('@');
+    sh.getRange(1, 1, 1, n).setValues([SKEMA[nama]]).setFontWeight('bold');
+    if (nama === 'JenisSurat') {
+      const J = new Tabel('JenisSurat');
+      J.semua().forEach((j) => { if (!j.kata_kunci && KATA_KUNCI_AWAL[j.kode]) J.ubah(Object.assign(j, { kata_kunci: KATA_KUNCI_AWAL[j.kode] })); });
+    }
+  });
+  cache.put(versi, '1', 21600);
+}
+
+/**
+ * Tebak jenis surat dari teks keperluan berdasarkan kata kunci tiap jenis.
+ * @return {jenis, skor, cocok:[...]} atau null bila tidak ada yang cocok.
+ */
+function tebakJenis(teks, jenisList) {
+  const normal = (x) => ' ' + String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const t = normal(teks);
+  let terbaik = null;
+  jenisList.filter((j) => j.aktif === 1).forEach((j) => {
+    let skor = 0;
+    const cocok = [];
+    String(j.kata_kunci || '').split(',').forEach((k) => {
+      let kata = k.trim(), bobot = 0;
+      const m = kata.match(/^(.*?)\s*\*\s*(\d+)$/);
+      if (m) { kata = m[1]; bobot = Number(m[2]); }
+      const kn = normal(kata);
+      if (!kn.trim() || t.indexOf(kn) < 0) return;
+      skor += bobot || (1 + 2 * (kn.trim().split(' ').length - 1));
+      cocok.push(kata);
+    });
+    if (skor > 0 && (!terbaik || skor > terbaik.skor)) terbaik = { jenis: j, skor: skor, cocok: cocok };
+  });
+  return terbaik;
 }
 
 function keluaran(obj) {
@@ -217,7 +316,7 @@ const AKSI_ADMIN = {
     if (s.status === 'menunggu') {
       try {
         const rc = rencanaAlokasi(s.tanggal_surat);
-        pratinjau = { nomor_surat: formatNomor(rc.slot.nomor_urut, rc.slot.sisipan, s.kode_jenis, rc.tahun), cara: rc.cara };
+        pratinjau = { nomor_surat: formatNomor(rc.slot.nomor_urut, rc.slot.sisipan, s.kode_jenis || '[jenis]', rc.tahun), cara: rc.cara };
       } catch (err) {
         pratinjau = { galat: err.message };
       }
@@ -347,6 +446,11 @@ const AKSI_ADMIN = {
       }));
   },
 
+  tebakJenis: (r) => {
+    const t = tebakJenis(String(r.keperluan || '') + ' ' + String(r.tujuan || ''), new Tabel('JenisSurat').semua());
+    return t ? { jenis_id: t.jenis.id, kode: t.jenis.kode, uraian: t.jenis.uraian, cocok: t.cocok } : null;
+  },
+
   gantiPassword: (r, u) => denganKunci(() => {
     const U = new Tabel('Pengguna');
     const p = U.semua().find((x) => x.id === u.id);
@@ -373,7 +477,8 @@ const AKSI_SUPERADMIN = {
     if (!/^[A-Za-z0-9.\-]{1,20}$/.test(kode) || !uraian) throw galat('Kode (huruf/angka/titik, tanpa spasi & garis miring) dan uraian wajib diisi.');
     const semua = J.semua();
     if (semua.some((j) => j.kode === kode && j.id !== Number(d.id))) throw galat('Kode ' + kode + ' sudah digunakan.');
-    const isi = { kode: kode, uraian: uraian, contoh: String(d.contoh || '').trim(), bidang: String(d.bidang || '').trim(), aktif: d.aktif ? 1 : 0 };
+    const isi = { kode: kode, uraian: uraian, contoh: String(d.contoh || '').trim(), bidang: String(d.bidang || '').trim(), aktif: d.aktif ? 1 : 0,
+      kata_kunci: String(d.kata_kunci || '').split(',').map((x) => x.trim()).filter(String).join(', ') };
     if (Number(d.id)) {
       const j = semua.find((x) => x.id === Number(d.id));
       if (!j) throw galat('Data tidak ditemukan.');
@@ -734,7 +839,7 @@ function daftarJenis(aktifSaja) {
   return new Tabel('JenisSurat').semua()
     .filter((j) => !aktifSaja || j.aktif === 1)
     .sort((a, b) => a.urutan - b.urutan)
-    .map((j) => ({ id: j.id, kode: j.kode, uraian: j.uraian, contoh: j.contoh, bidang: j.bidang, aktif: j.aktif, urutan: j.urutan }));
+    .map((j) => ({ id: j.id, kode: j.kode, uraian: j.uraian, contoh: j.contoh, bidang: j.bidang, aktif: j.aktif, urutan: j.urutan, kata_kunci: j.kata_kunci }));
 }
 function jenisById(id) {
   const j = new Tabel('JenisSurat').semua().find((x) => x.id === Number(id));
@@ -746,7 +851,7 @@ function suratLengkap() {
   const jenis = {};
   new Tabel('JenisSurat').semua().forEach((j) => { jenis[j.id] = j; });
   return new Tabel('Surat').semua().map((s) => Object.assign({}, s, {
-    kode_jenis: jenis[s.jenis_id] ? jenis[s.jenis_id].kode : '?',
+    kode_jenis: jenis[s.jenis_id] ? jenis[s.jenis_id].kode : '',
     uraian_jenis: jenis[s.jenis_id] ? jenis[s.jenis_id].uraian : '',
   }));
 }
@@ -756,7 +861,8 @@ function publikSurat(s) {
   return {
     kode_lacak: s.kode_lacak, status: s.status, nomor_surat: s.status === 'disetujui' ? s.nomor_surat : '',
     nama_pemohon: s.nama_pemohon, status_pemohon: s.status_pemohon, prodi: s.prodi, tanggal_surat: s.tanggal_surat,
-    kode_jenis: j.kode || '', uraian_jenis: j.uraian || '', keperluan: s.keperluan, tujuan: s.tujuan,
+    // Selama menunggu, jenis masih berupa saran sistem: tidak ditampilkan ke pemohon.
+    kode_jenis: s.status === 'disetujui' ? j.kode || '' : '', uraian_jenis: s.status === 'disetujui' ? j.uraian || '' : '', keperluan: s.keperluan, tujuan: s.tujuan,
     atas_nama: s.atas_nama, catatan_admin: s.catatan_admin, dibuat_at: s.dibuat_at,
   };
 }
@@ -778,8 +884,16 @@ function validasiSurat(d, publik) {
   if (STATUS_PEMOHON.indexOf(v.status_pemohon) < 0) g.push('Pilih status pemohon.');
   if (PRODI.indexOf(v.prodi) < 0) g.push('Pilih program studi.');
   if (!validTanggal(v.tanggal_surat)) g.push('Tanggal surat tidak valid.');
-  const j = new Tabel('JenisSurat').semua().find((x) => x.id === v.jenis_id);
-  if (!j || (publik && j.aktif !== 1)) g.push('Pilih jenis surat.');
+  const semuaJenis = new Tabel('JenisSurat').semua();
+  if (publik) {
+    // Pemohon tidak memilih jenis surat: ditebak dari keperluan, dipastikan admin saat memeriksa.
+    const tebak = tebakJenis(v.keperluan + ' ' + v.tujuan, semuaJenis);
+    v.jenis_id = tebak ? tebak.jenis.id : '';
+    v.jenis_saran = tebak ? 'Saran otomatis: ' + tebak.jenis.kode + ' (kata cocok: ' + tebak.cocok.join(', ') + ')'
+      : 'Tidak ada kata kunci yang cocok — pilih jenis surat secara manual.';
+  } else if (!semuaJenis.some((x) => x.id === v.jenis_id)) {
+    g.push('Pilih jenis surat.');
+  }
   if (!v.keperluan) g.push('Keperluan / perihal surat wajib diisi.');
   Object.keys(v).forEach((k) => { if (String(v[k]).length > 500) g.push('Isian "' + k + '" terlalu panjang.'); });
   if (g.length) throw galat(g.join(' '));
