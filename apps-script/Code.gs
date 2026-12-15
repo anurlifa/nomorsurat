@@ -101,7 +101,8 @@ function pasang() {
     kode_universitas: '071073',
     kode_fakultas: 'FT',
     cadangan_hari_kerja: '3',
-    cadangan_akhir_pekan: '0',
+    cadangan_sabtu: '3',
+    cadangan_minggu: '0',
     izinkan_sisipan: '1',
   };
   awal['mulai_' + hariIni().slice(0, 4)] = hariIni();
@@ -424,7 +425,8 @@ const AKSI_SUPERADMIN = {
     const slot = new Tabel('SlotNomor').semua();
     return {
       kode_universitas: p.kode_universitas, kode_fakultas: p.kode_fakultas,
-      cadangan_hari_kerja: p.cadangan_hari_kerja, cadangan_akhir_pekan: p.cadangan_akhir_pekan,
+      cadangan_hari_kerja: p.cadangan_hari_kerja,
+      cadangan_sabtu: String(cfgTahun(t).cadSabtu), cadangan_minggu: String(cfgTahun(t).cadMinggu),
       izinkan_sisipan: p.izinkan_sisipan === '1',
       tahun: [t, t + 1].map((th) => ({
         tahun: th, mulai: cfgTahun(th).mulai, nomor_awal: cfgTahun(th).nomorAwal,
@@ -436,8 +438,8 @@ const AKSI_SUPERADMIN = {
     const d = r.data || {};
     const g = [];
     if (!/^[^/\s]{1,20}$/.test(d.kode_universitas || '') || !/^[^/\s]{1,20}$/.test(d.kode_fakultas || '')) g.push('Kode universitas/fakultas wajib diisi tanpa spasi dan garis miring.');
-    const ch = Number(d.cadangan_hari_kerja), ca = Number(d.cadangan_akhir_pekan);
-    if (!(ch >= 0 && ch <= 50 && ca >= 0 && ca <= 50 && ch % 1 === 0 && ca % 1 === 0)) g.push('Jumlah cadangan harus bilangan bulat 0–50.');
+    const ch = Number(d.cadangan_hari_kerja), cs = Number(d.cadangan_sabtu), cm = Number(d.cadangan_minggu);
+    if (![ch, cs, cm].every((x) => x >= 0 && x <= 50 && x % 1 === 0)) g.push('Jumlah cadangan harus bilangan bulat 0–50.');
     const slot = new Tabel('SlotNomor').semua();
     (d.tahun || []).forEach((t) => {
       if (slot.some((s) => s.tahun === Number(t.tahun))) return;
@@ -448,7 +450,8 @@ const AKSI_SUPERADMIN = {
     setPengaturan('kode_universitas', String(d.kode_universitas));
     setPengaturan('kode_fakultas', String(d.kode_fakultas).toUpperCase());
     setPengaturan('cadangan_hari_kerja', String(ch));
-    setPengaturan('cadangan_akhir_pekan', String(ca));
+    setPengaturan('cadangan_sabtu', String(cs));
+    setPengaturan('cadangan_minggu', String(cm));
     setPengaturan('izinkan_sisipan', d.izinkan_sisipan ? '1' : '0');
     (d.tahun || []).forEach((t) => {
       if (slot.some((s) => s.tahun === Number(t.tahun))) return;
@@ -496,7 +499,9 @@ function cfgTahun(tahun) {
     nomorAwal: Math.max(1, Number(p['nomor_awal_' + tahun] || 1)),
     ditutup: p['ditutup_' + tahun] || '',
     cadKerja: Math.max(0, Number(p.cadangan_hari_kerja || 0)),
-    cadAkhirPekan: Math.max(0, Number(p.cadangan_akhir_pekan || 0)),
+    // Sabtu: bila belum diatur, ikut jumlah hari kerja. Minggu: bila belum diatur, 0.
+    cadSabtu: Math.max(0, Number(p.cadangan_sabtu !== undefined ? p.cadangan_sabtu : (p.cadangan_hari_kerja || 0))),
+    cadMinggu: Math.max(0, Number(p.cadangan_minggu || 0)),
     izinSisipan: (p.izinkan_sisipan || '1') === '1',
   };
 }
@@ -568,7 +573,7 @@ function hitungTutupHari(slots, tahun, hariIniStr, cfg) {
   let no = slots.reduce((m, s) => Math.max(m, s.nomor_urut), cfg.nomorAwal - 1) + 1;
   for (let d = tambahHari(terakhir, 1); d <= sampai; d = tambahHari(d, 1)) {
     const dow = new Date(d + 'T00:00:00Z').getUTCDay(); // 0 Minggu, 6 Sabtu
-    const n = dow === 0 || dow === 6 ? cfg.cadAkhirPekan : cfg.cadKerja;
+    const n = dow === 0 ? cfg.cadMinggu : dow === 6 ? cfg.cadSabtu : cfg.cadKerja;
     for (let i = 0; i < n; i++) baru.push({ tahun: tahun, nomor_urut: no++, sisipan: '', tanggal: d, status: 'cadangan', surat_id: '', _baru: true });
   }
   return { baru: baru, ditutup: sampai };

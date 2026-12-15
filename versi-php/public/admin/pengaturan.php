@@ -10,9 +10,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $ku = trim($_POST['kode_universitas'] ?? '');
     $kf = strtoupper(trim($_POST['kode_fakultas'] ?? ''));
     $ch = (int) ($_POST['cadangan_hari_kerja'] ?? -1);
-    $ca = (int) ($_POST['cadangan_akhir_pekan'] ?? -1);
+    $cs = (int) ($_POST['cadangan_sabtu'] ?? -1);
+    $cm = (int) ($_POST['cadangan_minggu'] ?? -1);
     if (!preg_match('#^[^/\s]{1,20}$#', $ku) || !preg_match('#^[^/\s]{1,20}$#', $kf)) $galat[] = 'Kode universitas/fakultas wajib diisi tanpa spasi dan garis miring.';
-    if ($ch < 0 || $ch > 50 || $ca < 0 || $ca > 50) $galat[] = 'Jumlah cadangan harus 0–50.';
+    if (min($ch, $cs, $cm) < 0 || max($ch, $cs, $cm) > 50) $galat[] = 'Jumlah cadangan harus 0–50.';
     foreach ($daftarTahun as $t) {
         if (tahun_sudah_dipakai($t)) continue;
         $m = $_POST["mulai_$t"] ?? ''; $n = (int) ($_POST["nomor_awal_$t"] ?? 0);
@@ -23,7 +24,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         set_pengaturan('kode_universitas', $ku);
         set_pengaturan('kode_fakultas', $kf);
         set_pengaturan('cadangan_hari_kerja', (string) $ch);
-        set_pengaturan('cadangan_akhir_pekan', (string) $ca);
+        set_pengaturan('cadangan_sabtu', (string) $cs);
+        set_pengaturan('cadangan_minggu', (string) $cm);
         set_pengaturan('izinkan_sisipan', isset($_POST['izinkan_sisipan']) ? '1' : '0');
         foreach ($daftarTahun as $t) {
             if (tahun_sudah_dipakai($t)) continue;
@@ -59,7 +61,8 @@ layout_atas('Pengaturan', true);
   Perubahan berlaku untuk hari-hari yang belum ditutup.</p>
   <div class="grid2">
     <label>Cadangan per hari kerja (Senin–Jumat) <input type="number" min="0" max="50" name="cadangan_hari_kerja" value="<?= $v('cadangan_hari_kerja') ?>"></label>
-    <label>Cadangan per hari Sabtu/Minggu <input type="number" min="0" max="50" name="cadangan_akhir_pekan" value="<?= $v('cadangan_akhir_pekan') ?>"></label>
+    <label>Cadangan hari Sabtu <input type="number" min="0" max="50" name="cadangan_sabtu" value="<?= e($_POST['cadangan_sabtu'] ?? pengaturan('cadangan_sabtu', pengaturan('cadangan_hari_kerja'))) ?>"></label>
+    <label>Cadangan hari Minggu <input type="number" min="0" max="50" name="cadangan_minggu" value="<?= e($_POST['cadangan_minggu'] ?? pengaturan('cadangan_minggu', '0')) ?>"></label>
   </div>
   <label class="cek"><input type="checkbox" name="izinkan_sisipan" <?= pengaturan('izinkan_sisipan') === '1' ? 'checked' : '' ?>>
     Bila cadangan pada tanggal tsb habis, buat nomor sisipan (mis. <code>104.1</code>, <code>104.2</code>) agar urutan tetap sesuai tanggal</label>

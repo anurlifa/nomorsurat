@@ -89,8 +89,9 @@ function tahun_sudah_dipakai(int $tahun): bool
 function jumlah_cadangan_untuk(string $tgl): int
 {
     $dow = (int) (new DateTimeImmutable($tgl))->format('N'); // 6 = Sabtu, 7 = Minggu
-    $kunci = $dow >= 6 ? 'cadangan_akhir_pekan' : 'cadangan_hari_kerja';
-    return max(0, (int) pengaturan($kunci, '0'));
+    if ($dow === 7) return max(0, (int) pengaturan('cadangan_minggu', '0'));
+    if ($dow === 6) return max(0, (int) pengaturan('cadangan_sabtu', pengaturan('cadangan_hari_kerja', '0')));
+    return max(0, (int) pengaturan('cadangan_hari_kerja', '0'));
 }
 
 function nomor_berikutnya(int $tahun): int

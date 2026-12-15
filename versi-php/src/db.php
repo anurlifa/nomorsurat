@@ -162,7 +162,8 @@ function seed(PDO $pdo, array $cfg): void
         'kode_universitas'   => '071073',
         'kode_fakultas'      => 'FT',
         'cadangan_hari_kerja' => '3',   // nomor yang disimpan untuk tiap hari Senin–Jumat
-        'cadangan_akhir_pekan' => '0',  // nomor yang disimpan untuk Sabtu & Minggu
+        'cadangan_sabtu'     => '3',    // nomor yang disimpan untuk hari Sabtu
+        'cadangan_minggu'    => '0',    // nomor yang disimpan untuk hari Minggu
         'izinkan_sisipan'    => '1',    // bila cadangan habis, pakai nomor sisipan (mis. 120.1)
         // Penomoran tahun berjalan dimulai sejak aplikasi dipasang (dapat diubah di Pengaturan
         // selama belum ada nomor terbit). Tahun berikutnya otomatis mulai 1 Januari, nomor 1.

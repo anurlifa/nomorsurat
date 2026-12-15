@@ -19,7 +19,8 @@ function ambil(string $tgl, string $hariIni): string {
 set_pengaturan('mulai_2026', '2026-08-03');   // Senin
 set_pengaturan('nomor_awal_2026', '100');
 set_pengaturan('cadangan_hari_kerja', '3');
-set_pengaturan('cadangan_akhir_pekan', '0');
+set_pengaturan('cadangan_sabtu', '0');
+set_pengaturan('cadangan_minggu', '0');
 
 // Senin 3 Agt: dua surat hari ini
 cek('3 Agt surat ke-1', ambil('2026-08-03', '2026-08-03'), '100');

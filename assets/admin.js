@@ -322,7 +322,8 @@ async function halPengaturan() {
     <p class="muted">Setiap hari yang sudah lewat otomatis disimpankan sejumlah nomor kosong — baik ada permohonan maupun tidak — untuk melayani permohonan bertanggal mundur. Perubahan berlaku untuk hari-hari yang belum ditutup.</p>
     <div class="grid2">
       <label>Cadangan per hari kerja (Senin–Jumat) <input type="number" min="0" max="50" name="cadangan_hari_kerja" value="${esc(p.cadangan_hari_kerja)}"></label>
-      <label>Cadangan per hari Sabtu/Minggu <input type="number" min="0" max="50" name="cadangan_akhir_pekan" value="${esc(p.cadangan_akhir_pekan)}"></label></div>
+      <label>Cadangan hari Sabtu <input type="number" min="0" max="50" name="cadangan_sabtu" value="${esc(p.cadangan_sabtu)}"></label>
+      <label>Cadangan hari Minggu <input type="number" min="0" max="50" name="cadangan_minggu" value="${esc(p.cadangan_minggu)}"></label></div>
     <label class="cek"><input type="checkbox" name="izinkan_sisipan" ${p.izinkan_sisipan ? 'checked' : ''}>
       Bila cadangan pada tanggal tsb habis, buat nomor sisipan (mis. <code>104.1</code>, <code>104.2</code>) agar urutan tetap sesuai tanggal</label></div>
   <div class="card"><h2>Awal penomoran per tahun</h2>
@@ -336,7 +337,7 @@ async function halPengaturan() {
   saatKirim(document.getElementById('f'), async (d) => {
     await api('pengaturanSimpan', { data: {
       kode_universitas: d.kode_universitas, kode_fakultas: d.kode_fakultas,
-      cadangan_hari_kerja: Number(d.cadangan_hari_kerja), cadangan_akhir_pekan: Number(d.cadangan_akhir_pekan),
+      cadangan_hari_kerja: Number(d.cadangan_hari_kerja), cadangan_sabtu: Number(d.cadangan_sabtu), cadangan_minggu: Number(d.cadangan_minggu),
       izinkan_sisipan: !!d.izinkan_sisipan,
       tahun: p.tahun.filter((t) => !t.terkunci).map((t) => ({ tahun: t.tahun, mulai: d['mulai_' + t.tahun], nomor_awal: Number(d['nomor_awal_' + t.tahun]) })),
     } });

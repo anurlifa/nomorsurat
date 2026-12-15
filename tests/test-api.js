@@ -21,7 +21,7 @@ const info = P({ aksi: 'info' });
 cek('42 kode jenis aktif', info.jenis.length, 42);
 const J = Object.fromEntries(info.jenis.map((j) => [j.kode, j.id]));
 
-A('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_akhir_pekan: 0, izinkan_sisipan: true,
+A('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 0, cadangan_minggu: 0, izinkan_sisipan: true,
   tahun: [{ tahun: 2026, mulai: '2026-08-03', nomor_awal: 100 }, { tahun: 2027, mulai: '2027-01-01', nomor_awal: 1 }] } });
 
 const isi = (tgl, kode = 'KL') => ({ nama_pemohon: 'Uji', status_pemohon: 'Dosen', prodi: 'Teknik Informatika', tanggal_surat: tgl,
@@ -88,10 +88,18 @@ cek('dekan tidak bisa buka pengaturan', coba({ aksi: 'pengaturanAmbil', token: t
 cek('dekan bisa dasbor', coba({ aksi: 'dasbor', token: tDekan }).ok, true);
 cek('isian rumus tidak dieksekusi', (P({ aksi: 'ajukan', data: Object.assign(isi('2026-12-15'), { keperluan: '=HYPERLINK("x")' }) }), A('daftarSurat', { status: 'menunggu' })[0].keperluan), '=HYPERLINK("x")');
 
+// --- cadangan Sabtu & Minggu terpisah ---
+A('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 2, cadangan_minggu: 0, izinkan_sisipan: true, tahun: [] } });
+cek('pengaturan tersimpan', [A('pengaturanAmbil').cadangan_sabtu, A('pengaturanAmbil').cadangan_minggu], ['2', '0']);
+hari('2026-12-21'); // Senin: tutup 15 (sudah ada nomor), 16–18 Sel–Jum, 19 Sab, 20 Min
+const peta = A('peta', { tahun: 2026, bulan: 12 });
+const jml = (t) => peta.filter((x) => x.tanggal === t && x.status === 'cadangan').length;
+cek('cadangan Jumat 3, Sabtu 2, Minggu 0', [jml('2026-12-18'), jml('2026-12-19'), jml('2026-12-20')], [3, 2, 0]);
+
 // --- pergantian tahun ---
 hari('2027-01-04');
 buat('2026-12-30');
-cek('2027 mulai dari 1 (1 Jan Jumat dicadangkan 1–3)', no(buat('2027-01-04')), '4');
+cek('2027 mulai dari 1 (1 Jan Jumat 1–3, 2 Jan Sabtu 4–5)', no(buat('2027-01-04')), '6');
 cek('mundur 1 Jan 2027', no(buat('2027-01-01')), '1');
 cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
 
