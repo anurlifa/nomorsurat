@@ -129,7 +129,7 @@ async function halDasbor() {
   <div class="card"><div class="baris-judul"><h2>Permohonan menunggu</h2><a class="btn" href="#buat">+ Buat nomor langsung</a></div>
   ${d.menunggu.length ? `<table class="tabel"><tr><th>Diajukan</th><th>Pemohon</th><th>Prodi</th><th>Tgl surat</th><th>Jenis</th><th>Keperluan</th><th></th></tr>
     ${d.menunggu.map((s) => `<tr><td>${esc(s.dibuat_at)}</td><td>${esc(s.nama_pemohon)}<br><small class="muted">${esc(s.status_pemohon)}</small></td>
-      <td>${esc(s.prodi)}</td><td>${tglIndo(s.tanggal_surat)}${s.tanggal_surat > INFO.hari_ini ? '<br><small class="badge badge-menunggu">besok</small>' : ''}</td>
+      <td>${esc(s.prodi)}</td><td>${tglIndo(s.tanggal_surat)}${s.tanggal_surat > INFO.hari_ini ? '<br><small class="badge badge-menunggu">hari berikutnya</small>' : ''}</td>
       <td>${kodeJenis(s)}</td><td>${esc(rangkum(s.keperluan, 70))}</td>
       <td><a class="btn btn-kecil btn-utama" href="#surat/${s.id}">Periksa</a></td></tr>`).join('')}</table>`
     : '<p class="muted">Tidak ada permohonan yang menunggu.</p>'}</div>
@@ -356,7 +356,8 @@ async function halPengaturan() {
     <label class="cek"><input type="checkbox" name="izinkan_sisipan" ${p.izinkan_sisipan ? 'checked' : ''}>
       Bila cadangan pada tanggal tsb habis, buat nomor sisipan (mis. <code>104.1</code>, <code>104.2</code>) agar urutan tetap sesuai tanggal</label>
     <label class="cek"><input type="checkbox" name="izinkan_besok" ${p.izinkan_besok ? 'checked' : ''}>
-      Izinkan surat bertanggal <b>besok</b> (H+1). Saat nomor untuk besok terbit, cadangan hari ini disisihkan lebih dulu agar urutan tetap sesuai tanggal.</label></div>
+      Izinkan surat bertanggal <b>hari kerja berikutnya</b> (mis. Kamis → Jumat, Sabtu → Senin). Hari dengan jatah cadangan 0 dianggap libur dan dilewati.
+      Saat nomor untuk hari berikutnya terbit, cadangan hari ini disisihkan lebih dulu agar urutan tetap sesuai tanggal.</label></div>
   <div class="card"><h2>Awal penomoran per tahun</h2>
     <p class="muted">Nomor urut dimulai ulang tiap tahun. Bila aplikasi mulai dipakai di tengah tahun, isi tanggal mulai dan nomor awal (lanjutan dari nomor manual terakhir + 1). Setelah nomor pertama tahun tsb terbit, isian ini dikunci.</p>
     <table class="tabel"><tr><th>Tahun</th><th>Tanggal mulai</th><th>Nomor awal</th><th></th></tr>

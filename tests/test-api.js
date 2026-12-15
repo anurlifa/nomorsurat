@@ -110,7 +110,7 @@ cek('kata kunci baru dari admin langsung dipakai', A('tebakJenis', { keperluan: 
 
 // --- tanggal yang akan datang ditolak sejak pengajuan ---
 const depan = coba({ aksi: 'ajukan', data: isi('2026-12-17') });
-cek('ajukan tanggal lusa ditolak', [depan.ok, /paling lambat besok/.test(depan.galat)], [false, true]);
+cek('ajukan tanggal lusa ditolak', [depan.ok, /paling lambat hari kerja berikutnya/.test(depan.galat)], [false, true]);
 cek('ajukan tanggal besok diterima', coba({ aksi: 'ajukan', data: isi('2026-12-16') }).ok, true);
 
 // --- tujuan opsional ---
@@ -191,6 +191,26 @@ cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
   Ab('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 3, cadangan_minggu: 0, izinkan_sisipan: true, izinkan_besok: false, tahun: [] } });
   cek('pengaturan besok dimatikan → besok ditolak', kb.panggil({ aksi: 'buatLangsung', token: tb, data: isi('2026-12-19') }).ok, false);
   cek('pengaturan besok dimatikan → batas hari ini', Pb({ aksi: 'info' }).batas_tanggal, '2026-12-18');
+}
+
+// --- Sabtu → Senin (Minggu libur) ---
+{
+  const ks = buatKonteks({ sekarang: '2026-12-19' }); ks.api.pasang(); // Sabtu
+  const Ps = (b) => { const r = ks.panggil(b); if (!r.ok) throw new Error(r.galat); return r.data; };
+  const ts = Ps({ aksi: 'login', username: 'admin', password: 'admin123' }).token;
+  const As = (aksi, x = {}) => Ps(Object.assign({ aksi, token: ts }, x));
+  const atur = (sabtu) => As('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: sabtu, cadangan_minggu: 0,
+    izinkan_sisipan: true, izinkan_besok: true, tahun: [{ tahun: 2026, mulai: '2026-12-17', nomor_awal: 200 }, { tahun: 2027, mulai: '2027-01-01', nomor_awal: 1 }] } });
+  atur(3);
+  const bs = (tgl) => As('buatLangsung', { data: isi(tgl) }).nomor_surat.split('/')[0];
+  cek('Sabtu: batas = Senin', Ps({ aksi: 'info' }).batas_tanggal, '2026-12-21');
+  cek('Sabtu minta Senin (Kam 200–202, Jum 203–205, Sab 206–208, Min 0)', bs('2026-12-21'), '209');
+  cek('Sabtu lalu minta Sabtu → cadangan Sabtu', bs('2026-12-19'), '206');
+  cek('Selasa ditolak', ks.panggil({ aksi: 'buatLangsung', token: ts, data: isi('2026-12-22') }).ok, false);
+  ks.jam.sekarang = '2026-12-18'; // Jumat
+  cek('Jumat (Sabtu kerja): batas = Sabtu', Ps({ aksi: 'info' }).batas_tanggal, '2026-12-19');
+  ks.jam.sekarang = '2026-12-26'; atur(0); ks.jam.sekarang = '2026-12-25';
+  cek('Jumat (Sabtu libur): batas = Senin', Ps({ aksi: 'info' }).batas_tanggal, '2026-12-28');
 }
 
 console.log(gagal ? `\n${gagal} pengujian GAGAL` : '\nSemua pengujian lulus');

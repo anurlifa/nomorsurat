@@ -623,9 +623,9 @@ function cfgTahun(tahun) {
  */
 function hitungAlokasi(slots, tanggal, hariIniStr, cfg) {
   if (!validTanggal(tanggal)) throw galat('Format tanggal tidak valid.');
-  const batas = cfg.izinBesok ? tambahHari(hariIniStr, 1) : hariIniStr;
+  const batas = cfg.izinBesok ? hariKerjaBerikut(hariIniStr, cfg) : hariIniStr;
   if (tanggal > batas) {
-    throw galat(cfg.izinBesok ? 'Tanggal surat paling lambat besok (' + batas + ').'
+    throw galat(cfg.izinBesok ? 'Tanggal surat paling lambat hari kerja berikutnya (' + batas + ').'
       : 'Nomor untuk tanggal yang akan datang belum dapat dibuat. Proses pada tanggal tersebut atau sesudahnya.');
   }
   const tahun = Number(tanggal.slice(0, 4));
@@ -690,8 +690,7 @@ function hitungTutupHari(slots, tahun, hariIniStr, cfg) {
   if (sampai <= terakhir || sampai < cfg.mulai) return { baru: baru, ditutup: '' };
   let no = slots.reduce((m, s) => Math.max(m, s.nomor_urut), cfg.nomorAwal - 1) + 1;
   for (let d = tambahHari(terakhir, 1); d <= sampai; d = tambahHari(d, 1)) {
-    const dow = new Date(d + 'T00:00:00Z').getUTCDay(); // 0 Minggu, 6 Sabtu
-    const n = dow === 0 ? cfg.cadMinggu : dow === 6 ? cfg.cadSabtu : cfg.cadKerja;
+    const n = jumlahCadangan(d, cfg);
     for (let i = 0; i < n; i++) baru.push({ tahun: tahun, nomor_urut: no++, sisipan: '', tanggal: d, status: 'cadangan', surat_id: '', _baru: true });
   }
   return { baru: baru, ditutup: sampai };
@@ -897,7 +896,7 @@ function validasiSurat(d, publik) {
   if (STATUS_PEMOHON.indexOf(v.status_pemohon) < 0) g.push('Pilih status pemohon.');
   if (PRODI.indexOf(v.prodi) < 0) g.push('Pilih program studi.');
   if (!validTanggal(v.tanggal_surat)) g.push('Tanggal surat tidak valid.');
-  else if (v.tanggal_surat > batasTanggal()) g.push('Tanggal surat paling lambat ' + (batasTanggal() > hariIni() ? 'besok' : 'hari ini') + ' (' + batasTanggal() + ').');
+  else if (v.tanggal_surat > batasTanggal()) g.push('Tanggal surat paling lambat ' + (batasTanggal() > hariIni() ? 'hari kerja berikutnya' : 'hari ini') + ' (' + batasTanggal() + ').');
   const semuaJenis = new Tabel('JenisSurat').semua();
   if (publik) {
     // Pemohon tidak memilih jenis surat: ditebak dari keperluan, dipastikan admin saat memeriksa.
@@ -934,9 +933,29 @@ function hashPassword(pw, salt) {
   return h;
 }
 
-/** Tanggal surat terjauh yang boleh diajukan: besok (bila diizinkan) atau hari ini. */
+/** Jumlah nomor cadangan untuk satu tanggal (0 = hari libur). */
+function jumlahCadangan(tgl, cfg) {
+  const dow = new Date(tgl + 'T00:00:00Z').getUTCDay(); // 0 Minggu, 6 Sabtu
+  return dow === 0 ? cfg.cadMinggu : dow === 6 ? cfg.cadSabtu : cfg.cadKerja;
+}
+
+/**
+ * Hari kerja berikutnya setelah tanggal tsb. Hari dengan jatah cadangan 0
+ * (mis. Minggu) dianggap libur dan dilewati: Sabtu → Senin.
+ */
+function hariKerjaBerikut(tgl, cfg) {
+  for (let i = 1; i <= 7; i++) {
+    const d = tambahHari(tgl, i);
+    if (jumlahCadangan(d, cfg) > 0) return d;
+  }
+  return tambahHari(tgl, 1);
+}
+
+/** Tanggal surat terjauh yang boleh diajukan: hari kerja berikutnya (bila diizinkan) atau hari ini. */
 function batasTanggal() {
-  return pengaturan('izinkan_besok', '1') === '1' ? tambahHari(hariIni(), 1) : hariIni();
+  const h = hariIni();
+  const cfg = cfgTahun(Number(h.slice(0, 4)));
+  return cfg.izinBesok ? hariKerjaBerikut(h, cfg) : h;
 }
 
 function hariIni() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
