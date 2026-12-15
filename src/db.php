@@ -132,7 +132,7 @@ function migrasi(PDO $pdo): void
  */
 function pasang_kode_surat(PDO $pdo): void
 {
-    $versi = '2026-12-kode-ft';
+    $versi = '2026-12-kode-ft-2';
     $st = $pdo->prepare("SELECT nilai FROM pengaturan WHERE kunci = 'versi_kode_surat'");
     $st->execute();
     if ($st->fetchColumn() === $versi) {
