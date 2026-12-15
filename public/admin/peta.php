@@ -13,7 +13,7 @@ if ($tahun <= (int) date('Y')) {
 }
 
 $st = $pdo->prepare("SELECT n.*, s.keperluan, s.nomor_surat, s.id AS sid FROM slot_nomor n LEFT JOIN surat s ON s.id = n.surat_id
-    WHERE n.tahun = ? AND substr(n.tanggal,1,7) = ? ORDER BY n.nomor_urut, n.sisipan");
+    WHERE n.tahun = ? AND substr(n.tanggal,1,7) = ? ORDER BY n.nomor_urut, CAST(n.sisipan AS INTEGER)");
 $st->execute([$tahun, sprintf('%04d-%02d', $tahun, $bulan)]);
 $perHari = [];
 foreach ($st->fetchAll() as $r) $perHari[$r['tanggal']][] = $r;

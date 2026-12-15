@@ -25,7 +25,7 @@ Format nomor: `nomorUrut/071073/FT/jenisSurat/tahun` — contoh `5979/071073/FT/
 - Surat bertanggal **mundur** (mis. 15 Des meminta surat tugas tanggal 8 Agt) → sistem mencari
   nomor cadangan yang masih kosong: pada tanggal itu dulu, lalu di bulan yang sama, lalu yang
   terdekat — selama urutan nomor tetap konsisten dengan tanggal.
-- Jika cadangan sudah habis, dibuat **nomor sisipan** (mis. `5985.A/071073/FT/ST/2026`).
+- Jika cadangan sudah habis, dibuat **nomor sisipan** (mis. `5985.1/071073/FT/AK.Vf/2026`, lalu `5985.2`, dst.).
   Fitur ini dapat dimatikan di *Pengaturan*.
 - Surat bertanggal **yang akan datang** belum bisa diberi nomor; permohonannya tetap tersimpan
   dan dapat disetujui pada/sesudah tanggal tersebut.
@@ -60,7 +60,7 @@ Untuk server (Apache/Nginx): arahkan *document root* ke folder `public/`, dan pa
 1. **Pengaturan → Awal penomoran tahun ini**: isi tanggal mulai dan nomor awal
    (mis. lanjutan dari nomor manual terakhir + 1). Terkunci setelah nomor pertama terbit.
    Tahun berikutnya otomatis mulai 1 Januari dari nomor 1.
-2. **Jenis Surat**: ganti kode contoh dengan ketentuan kode jenis surat fakultas.
+2. **Jenis Surat**: sudah berisi 42 kode resmi fakultas (`src/kode_surat.php`); dapat ditambah/diubah/dinonaktifkan dari menu ini.
 3. **Pengguna**: tambahkan akun dekan/admin lain.
 
 ## Pengujian

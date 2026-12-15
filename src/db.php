@@ -55,6 +55,8 @@ function migrasi(PDO $pdo): void
         kode TEXT NOT NULL UNIQUE,
         nama TEXT NOT NULL,
         keterangan TEXT NOT NULL DEFAULT '',
+        bidang TEXT NOT NULL DEFAULT '',
+        urutan INTEGER NOT NULL DEFAULT 0,
         aktif INTEGER NOT NULL DEFAULT 1
     );
 
@@ -111,6 +113,43 @@ function migrasi(PDO $pdo): void
         detail TEXT NOT NULL DEFAULT ''
     );
     SQL);
+
+    // Database lama: tambahkan kolom yang belum ada.
+    $kolom = array_column($pdo->query('PRAGMA table_info(jenis_surat)')->fetchAll(), 'name');
+    if (!in_array('bidang', $kolom, true)) {
+        $pdo->exec("ALTER TABLE jenis_surat ADD COLUMN bidang TEXT NOT NULL DEFAULT ''");
+    }
+    if (!in_array('urutan', $kolom, true)) {
+        $pdo->exec('ALTER TABLE jenis_surat ADD COLUMN urutan INTEGER NOT NULL DEFAULT 0');
+    }
+    pasang_kode_surat($pdo);
+}
+
+/**
+ * Pasang daftar kode jenis surat resmi (src/kode_surat.php) satu kali per versi daftar.
+ * Kode yang sudah ada diperbarui uraiannya; kode lain di luar daftar dinonaktifkan
+ * (tidak dihapus, agar riwayat surat tetap utuh).
+ */
+function pasang_kode_surat(PDO $pdo): void
+{
+    $versi = '2026-12-kode-ft';
+    $st = $pdo->prepare("SELECT nilai FROM pengaturan WHERE kunci = 'versi_kode_surat'");
+    $st->execute();
+    if ($st->fetchColumn() === $versi) {
+        return;
+    }
+    $daftar = require __DIR__ . '/kode_surat.php';
+    $pdo->exec('UPDATE jenis_surat SET aktif = 0');
+    $up = $pdo->prepare(
+        'INSERT INTO jenis_surat (kode, nama, keterangan, bidang, urutan, aktif) VALUES (?,?,?,?,?,1)
+         ON CONFLICT(kode) DO UPDATE SET nama = excluded.nama, keterangan = excluded.keterangan,
+             bidang = excluded.bidang, urutan = excluded.urutan, aktif = 1'
+    );
+    foreach ($daftar as $i => [$kode, $uraian, $contoh, $bidang]) {
+        $up->execute([$kode, $uraian, $contoh, $bidang, $i + 1]);
+    }
+    $pdo->prepare("INSERT INTO pengaturan (kunci, nilai) VALUES ('versi_kode_surat', ?)
+                   ON CONFLICT(kunci) DO UPDATE SET nilai = excluded.nilai")->execute([$versi]);
 }
 
 function seed(PDO $pdo, array $cfg): void
@@ -119,27 +158,12 @@ function seed(PDO $pdo, array $cfg): void
     $st = $pdo->prepare('INSERT OR IGNORE INTO pengguna (username, password_hash, nama, peran) VALUES (?,?,?,?)');
     $st->execute([$a['username'], password_hash($a['password'], PASSWORD_DEFAULT), $a['nama'], 'admin']);
 
-    // CONTOH kode jenis surat — silakan diganti sesuai ketentuan fakultas
-    // melalui menu Admin > Jenis Surat.
-    $jenis = [
-        ['KL', 'Kelembagaan', 'Contoh — sesuaikan dengan ketentuan fakultas'],
-        ['UND', 'Undangan Rapat', 'Contoh — sesuaikan dengan ketentuan fakultas'],
-        ['ST', 'Surat Tugas', 'Contoh — sesuaikan dengan ketentuan fakultas'],
-        ['SERT', 'Sertifikat', 'Contoh — sesuaikan dengan ketentuan fakultas'],
-        ['SK', 'Surat Keputusan', 'Contoh — sesuaikan dengan ketentuan fakultas'],
-        ['KET', 'Surat Keterangan', 'Contoh — sesuaikan dengan ketentuan fakultas'],
-    ];
-    $st = $pdo->prepare('INSERT OR IGNORE INTO jenis_surat (kode, nama, keterangan) VALUES (?,?,?)');
-    foreach ($jenis as $j) {
-        $st->execute($j);
-    }
-
     $default = [
         'kode_universitas'   => '071073',
         'kode_fakultas'      => 'FT',
         'cadangan_hari_kerja' => '3',   // nomor yang disimpan untuk tiap hari Senin–Jumat
         'cadangan_akhir_pekan' => '0',  // nomor yang disimpan untuk Sabtu & Minggu
-        'izinkan_sisipan'    => '1',    // bila cadangan habis, pakai nomor sisipan (mis. 120.A)
+        'izinkan_sisipan'    => '1',    // bila cadangan habis, pakai nomor sisipan (mis. 120.1)
         // Penomoran tahun berjalan dimulai sejak aplikasi dipasang (dapat diubah di Pengaturan
         // selama belum ada nomor terbit). Tahun berikutnya otomatis mulai 1 Januari, nomor 1.
         'mulai_' . date('Y') => date('Y-m-d'),

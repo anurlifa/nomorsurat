@@ -23,7 +23,7 @@
  *    dengan syarat urutan nomor tetap konsisten dengan tanggal (tidak lebih
  *    kecil dari nomor terpakai pada tanggal sebelumnya dan tidak lebih besar
  *    dari nomor terpakai pada tanggal sesudahnya).
- *  - Bila cadangan sudah habis, (opsional) dibuat nomor sisipan, mis. 104.A.
+ *  - Bila cadangan sudah habis, (opsional) dibuat nomor sisipan, mis. 104.1, 104.2.
  */
 
 class PenomoranException extends RuntimeException {}
@@ -208,19 +208,13 @@ function alokasi_nomor(string $tanggal, ?int $suratId, ?string $hariIni = null):
         throw new PenomoranException('Tidak ada nomor kosong sebelum tanggal ' . $tanggal . ' dan nomor sisipan tidak dapat dibuat.');
     }
     $dasar = (int) $dasar;
-    $st = $pdo->prepare("SELECT sisipan FROM slot_nomor WHERE tahun = ? AND nomor_urut = ? AND sisipan <> ''");
+    // Sisipan berupa angka: 104.1, 104.2, dst.
+    $st = $pdo->prepare("SELECT COALESCE(MAX(CAST(sisipan AS INTEGER)), 0) FROM slot_nomor WHERE tahun = ? AND nomor_urut = ? AND sisipan <> ''");
     $st->execute([$tahun, $dasar]);
-    $terpakai = $st->fetchAll(PDO::FETCH_COLUMN);
-    $huruf = null;
-    foreach (range('A', 'Z') as $h) {
-        if (!in_array($h, $terpakai, true)) { $huruf = $h; break; }
-    }
-    if ($huruf === null) {
-        throw new PenomoranException('Nomor sisipan untuk nomor ' . $dasar . ' sudah habis (A–Z).');
-    }
+    $sisip = (string) ((int) $st->fetchColumn() + 1);
     $pdo->prepare("INSERT INTO slot_nomor (tahun, nomor_urut, sisipan, tanggal, status, surat_id) VALUES (?,?,?,?,'terpakai',?)")
-        ->execute([$tahun, $dasar, $huruf, $tanggal, $suratId]);
-    return ['slot_id' => (int) $pdo->lastInsertId(), 'nomor_urut' => $dasar, 'sisipan' => $huruf, 'tanggal' => $tanggal, 'cara' => 'sisipan'];
+        ->execute([$tahun, $dasar, $sisip, $tanggal, $suratId]);
+    return ['slot_id' => (int) $pdo->lastInsertId(), 'nomor_urut' => $dasar, 'sisipan' => $sisip, 'tanggal' => $tanggal, 'cara' => 'sisipan'];
 }
 
 /** Kembalikan nomor ke cadangan (dipakai saat surat dibatalkan). */

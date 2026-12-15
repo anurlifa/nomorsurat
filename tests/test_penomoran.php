@@ -38,8 +38,8 @@ cek('mundur 5 Agt ke-4 pakai sisa cadangan 4 Agt', ambil('2026-08-05', '2026-12-
 cek('mundur 4 Agt lagi', ambil('2026-08-04', '2026-12-15'), '103');
 cek('mundur 4 Agt lagi', ambil('2026-08-04', '2026-12-15'), '104');
 // sekarang tidak ada nomor kosong di antara 104 dan 106 -> sisipan
-cek('mundur 4 Agt -> sisipan', ambil('2026-08-04', '2026-12-15'), '105.A');
-cek('mundur 4 Agt -> sisipan B', ambil('2026-08-04', '2026-12-15'), '105.B');
+cek('mundur 4 Agt -> sisipan', ambil('2026-08-04', '2026-12-15'), '105.1');
+cek('mundur 4 Agt -> sisipan ke-2', ambil('2026-08-04', '2026-12-15'), '105.2');
 cek('hari ini 15 Des', ambil('2026-12-15', '2026-12-15') > '0', true);
 
 // Urutan nomor harus konsisten dengan tanggal untuk semua nomor terpakai
@@ -56,6 +56,15 @@ catch (PenomoranException $e) { cek('tolak tanggal depan', true, true); }
 $id = db()->query("SELECT id FROM slot_nomor WHERE nomor_urut=102 AND tahun=2026")->fetchColumn();
 lepas_nomor((int)$id);
 cek('nomor dibatalkan dipakai ulang', ambil('2026-08-03', '2026-12-15'), '102');
+
+// sisipan ke-3 s.d. ke-10 tetap berurutan secara angka
+for ($i = 3; $i <= 10; $i++) $last = ambil('2026-08-04', '2026-12-15');
+cek('sisipan ke-10', $last, '105.10');
+
+// kode jenis surat resmi terpasang
+cek('jumlah kode aktif', (int) db()->query('SELECT COUNT(*) FROM jenis_surat WHERE aktif=1')->fetchColumn(), 42);
+cek('kode AK.IIa ada', db()->query("SELECT nama FROM jenis_surat WHERE kode='AK.IIa'")->fetchColumn() !== false, true);
+cek('format nomor kode akademik', format_nomor(5985, '1', 'AK.Vf', 2026), '5985.1/071073/FT/AK.Vf/2026');
 
 // format
 cek('format nomor', format_nomor(5979, '', 'KL', 2026), '5979/071073/FT/KL/2026');

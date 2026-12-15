@@ -62,7 +62,7 @@ layout_atas('Pengaturan', true);
     <label>Cadangan per hari Sabtu/Minggu <input type="number" min="0" max="50" name="cadangan_akhir_pekan" value="<?= $v('cadangan_akhir_pekan') ?>"></label>
   </div>
   <label class="cek"><input type="checkbox" name="izinkan_sisipan" <?= pengaturan('izinkan_sisipan') === '1' ? 'checked' : '' ?>>
-    Bila cadangan pada tanggal tsb habis, buat nomor sisipan (mis. <code>104.A</code>) agar urutan tetap sesuai tanggal</label>
+    Bila cadangan pada tanggal tsb habis, buat nomor sisipan (mis. <code>104.1</code>, <code>104.2</code>) agar urutan tetap sesuai tanggal</label>
 </div>
 
 <div class="card">

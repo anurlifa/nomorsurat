@@ -15,7 +15,7 @@ $p = [$tahun];
 if ($bulan) { $sql .= " AND CAST(strftime('%m', s.tanggal_surat) AS INTEGER) = ?"; $p[] = $bulan; }
 if (in_array($prodi, DAFTAR_PRODI, true)) { $sql .= ' AND s.prodi = ?'; $p[] = $prodi; }
 if ($jenis) { $sql .= ' AND s.jenis_id = ?'; $p[] = $jenis; }
-$sql .= ' ORDER BY n.nomor_urut, n.sisipan';
+$sql .= ' ORDER BY n.nomor_urut, CAST(n.sisipan AS INTEGER)';
 $st = $pdo->prepare($sql); $st->execute($p);
 $rows = $st->fetchAll();
 

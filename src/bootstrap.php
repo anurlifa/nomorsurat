@@ -100,7 +100,7 @@ function kode_lacak_baru(): string
 
 function daftar_jenis(bool $aktifSaja = true): array
 {
-    return db()->query('SELECT * FROM jenis_surat' . ($aktifSaja ? ' WHERE aktif = 1' : '') . ' ORDER BY kode')->fetchAll();
+    return db()->query('SELECT * FROM jenis_surat' . ($aktifSaja ? ' WHERE aktif = 1' : '') . ' ORDER BY urutan, kode')->fetchAll();
 }
 
 function label_status(string $s): string
@@ -226,10 +226,15 @@ function form_isian_surat(array $d, bool $publik = true): void
       <label>Jenis surat *
         <select name="jenis_id" required id="jenis_id">
           <option value="">— pilih —</option>
-          <?php foreach ($jenis as $j): ?>
-          <option value="<?= (int) $j['id'] ?>" data-nama="<?= e(strtolower($j['nama'])) ?>" <?= (int) ($d['jenis_id'] ?? 0) === (int) $j['id'] ? 'selected' : '' ?>><?= e($j['kode'] . ' — ' . $j['nama']) ?></option>
+          <?php $grup = null; foreach ($jenis as $j): ?>
+            <?php if ($j['bidang'] !== $grup): ?>
+              <?= $grup !== null ? '</optgroup>' : '' ?><optgroup label="<?= e($j['bidang'] ?: 'Lainnya') ?>">
+            <?php $grup = $j['bidang']; endif; ?>
+          <option value="<?= (int) $j['id'] ?>" <?= (int) ($d['jenis_id'] ?? 0) === (int) $j['id'] ? 'selected' : '' ?>><?= e($j['kode'] . ' — ' . $j['nama'] . ($j['keterangan'] ? ' (mis. ' . $j['keterangan'] . ')' : '')) ?></option>
           <?php endforeach; ?>
+          <?= $grup !== null ? '</optgroup>' : '' ?>
         </select>
+        <small>Pilih sesuai keperluan surat. Kode ini menjadi bagian nomor, mis. …/FT/<b>KL</b>/2026.</small>
       </label>
     </div>
     <label>Keperluan / perihal surat *
