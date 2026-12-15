@@ -1,0 +1,819 @@
+/**
+ * ============================================================================
+ *  API PENOMORAN SURAT KELUAR FAKULTAS TEKNIK  —  Google Apps Script
+ * ============================================================================
+ *  Data disimpan di Google Sheets (spreadsheet tempat skrip ini dipasang).
+ *  Tampilan (github.io) memanggil API ini lewat URL Web App.
+ *
+ *  Cara pasang singkat (lihat README untuk detail):
+ *   1. Buat Google Sheet baru → Ekstensi → Apps Script → tempel seluruh file ini.
+ *   2. Pilih fungsi `pasang` → Jalankan (beri izin).
+ *   3. Terapkan → Deployment baru → Aplikasi web
+ *        Jalankan sebagai: Saya,  Yang memiliki akses: Siapa saja.
+ *   4. Salin URL Web App ke assets/config.js di repo github.io.
+ *
+ *  Format nomor : {nomorUrut}/{kodeUniversitas}/{kodeFakultas}/{kodeJenis}/{tahun}
+ *  contoh       : 5979/071073/FT/KL/2026
+ * ============================================================================
+ */
+
+const TZ = 'Asia/Jakarta';
+const PRODI = ['Teknik Informatika', 'Teknik Industri'];
+const STATUS_PEMOHON = ['Mahasiswa', 'Dosen', 'Tendik'];
+const SESI_DETIK = 6 * 60 * 60; // sesi login admin: 6 jam sejak aktivitas terakhir
+
+const SKEMA = {
+  Pengaturan: ['kunci', 'nilai'],
+  JenisSurat: ['id', 'kode', 'uraian', 'contoh', 'bidang', 'urutan', 'aktif'],
+  Surat: ['id', 'kode_lacak', 'sumber', 'nama_pemohon', 'status_pemohon', 'kontak', 'prodi', 'tanggal_surat',
+    'jenis_id', 'keperluan', 'tujuan', 'atas_nama', 'status', 'catatan_admin', 'nomor_surat', 'slot_id',
+    'diproses_oleh', 'diproses_at', 'dibuat_at'],
+  SlotNomor: ['id', 'tahun', 'nomor_urut', 'sisipan', 'tanggal', 'status', 'surat_id'],
+  Pengguna: ['id', 'username', 'nama', 'peran', 'salt', 'hash'],
+  Log: ['waktu', 'pengguna', 'surat_id', 'aksi', 'detail'],
+};
+const KOLOM_ANGKA = ['id', 'tahun', 'nomor_urut', 'surat_id', 'jenis_id', 'slot_id', 'urutan', 'aktif'];
+
+// Kode jenis surat resmi Fakultas Teknik: [kode, uraian, contoh penggunaan, bidang]
+const KODE_SURAT = [
+  ["AK.Ia","Pendidikan formal","","Akademik"],
+  ["AK.Ib","Diklat prajabatan","","Akademik"],
+  ["AK.IIa","Perkuliahan, tutorial di lab, microteaching, kebun percobaan & praktek lapangan","","Akademik"],
+  ["AK.IIb","Membimbing seminar","","Akademik"],
+  ["AK.IIc","Membimbing KKN, PKL","PPL","Akademik"],
+  ["AK.IId","Membimbing disertasi, tesis, skripsi & laporan akhir studi","Sempro, ST pembimbing skripsi, ST pembimbing PKM","Akademik"],
+  ["AK.IIe","Penguji ujian akhir","","Akademik"],
+  ["AK.IIf","Membina kegiatan mahasiswa","Perwalian","Akademik"],
+  ["AK.IIg","Mengembangkan program kuliah","","Akademik"],
+  ["AK.IIh","Mengembangkan bahan kuliah","Menyusun buku UMKM, buku ajar","Akademik"],
+  ["AK.IIi","Menyampaikan orasi ilmiah","","Akademik"],
+  ["AK.IIj","Menduduki jabatan pimpinan perguruan tinggi","","Akademik"],
+  ["AK.IIk","Membimbing akademik dosen yang lebih rendah jabatannya","","Akademik"],
+  ["AK.IIl","Melaksanakan kegiatan detasering dan pencangkokan akademik dosen","","Akademik"],
+  ["AK.IIm","Melakukan kegiatan pengembangan diri untuk meningkatkan kompetensi","Pekerti","Akademik"],
+  ["AK.IIIa","Menghasilkan karya ilmiah","Prosiding, artikel ilmiah, book chapter","Akademik"],
+  ["AK.IIIb","Menerjemahkan/menyadur buku ilmiah","","Akademik"],
+  ["AK.IIIc","Mengedit/menyunting karya ilmiah","Editor jurnal, mengelola jurnal","Akademik"],
+  ["AK.IIId","Membuat rencana dan karya teknologi yang dipatenkan","HAKI","Akademik"],
+  ["AK.IIIe","Membuat rancangan dan karya teknologi, rancangan dan karya seni monumental/seni pe…","","Akademik"],
+  ["AK.IVa","Menduduki jabatan pimpinan","","Akademik"],
+  ["AK.IVb","Melaksanakan pengembangan hasil pendidikan dan penelitian","","Akademik"],
+  ["AK.IVc","Memberi latihan/penyuluhan/penataran/ceramah pada masyarakat","","Akademik"],
+  ["AK.IVd","Memberi pelayanan kepada masyarakat atau kegiatan lain yang menunjang pelaksanaan t…","","Akademik"],
+  ["AK.IVe","Membuat/menulis karya pengabdian","","Akademik"],
+  ["AK.Va","Menjadi anggota dalam suatu panitia/badan pada perguruan tinggi","","Akademik"],
+  ["AK.Vb","Menjadi anggota panitia/badan pada lembaga pemerintahan","","Akademik"],
+  ["AK.Vc","Menjadi anggota organisasi profesi dosen","Anggota profesi","Akademik"],
+  ["AK.Vd","Mewakili perguruan tinggi/lembaga pemerintah","","Akademik"],
+  ["AK.Ve","Menjadi anggota delegasi nasional ke pertemuan internasional","","Akademik"],
+  ["AK.Vf","Berperan secara aktif dalam pertemuan ilmiah","Narasumber, kepanitiaan dosen, kegiatan penunjang tri dharma lainnya","Akademik"],
+  ["AK.Vg","Mendapatkan penghargaan/tanda jasa","","Akademik"],
+  ["AK.Vh","Menulis buku SLTA ke bawah yang diterbitkan dan diedarkan secara nasional","","Akademik"],
+  ["AK.Vi","Mempunyai potensi di bidang olahraga/humaniora","","Akademik"],
+  ["AK.Vj","Keanggotaan dalam tim penilai","Review","Akademik"],
+  ["KL","Kelembagaan","","Kelembagaan"],
+  ["KM","Kemahasiswaan","","Kemahasiswaan"],
+  ["KP","Kepegawaian","","Kepegawaian"],
+  ["KU","Keuangan","","Keuangan"],
+  ["SP","Sarana prasarana","","Sarana prasarana"],
+  ["UD","Undangan","","Undangan"],
+  ["UM","Lain-lain","","Lain-lain"],
+];
+
+// ============================================================================
+//  PEMASANGAN (jalankan sekali dari editor Apps Script)
+// ============================================================================
+function pasang() {
+  const s = ss();
+  s.setSpreadsheetTimeZone(TZ);
+  Object.keys(SKEMA).forEach((nama) => {
+    let sh = s.getSheetByName(nama);
+    if (!sh) sh = s.insertSheet(nama);
+    sh.getRange(1, 1, sh.getMaxRows(), SKEMA[nama].length).setNumberFormat('@'); // semua sel teks
+    sh.getRange(1, 1, 1, SKEMA[nama].length).setValues([SKEMA[nama]]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  });
+  const def = s.getSheetByName('Sheet1') || s.getSheetByName('Lembar1');
+  if (def && def.getLastRow() === 0 && s.getSheets().length > 1) s.deleteSheet(def);
+
+  const p = muatPengaturan();
+  const awal = {
+    kode_universitas: '071073',
+    kode_fakultas: 'FT',
+    cadangan_hari_kerja: '3',
+    cadangan_akhir_pekan: '0',
+    izinkan_sisipan: '1',
+  };
+  awal['mulai_' + hariIni().slice(0, 4)] = hariIni();
+  Object.keys(awal).forEach((k) => { if (p[k] === undefined) setPengaturan(k, awal[k]); });
+
+  const J = new Tabel('JenisSurat');
+  if (J.semua().length === 0) {
+    J.tambahBanyak(KODE_SURAT.map((k, i) => ({ kode: k[0], uraian: k[1], contoh: k[2], bidang: k[3], urutan: i + 1, aktif: 1 })));
+  }
+  const U = new Tabel('Pengguna');
+  if (U.semua().length === 0) {
+    const salt = Utilities.getUuid();
+    U.tambah({ username: 'admin', nama: 'Admin Fakultas', peran: 'admin', salt: salt, hash: hashPassword('admin123', salt) });
+  }
+  catatLog(null, null, 'pasang', 'Pemasangan / pembaruan struktur');
+  return 'Selesai. Login awal: admin / admin123 (segera ganti).';
+}
+
+// ============================================================================
+//  WEB APP
+// ============================================================================
+function doGet() {
+  return keluaran({ ok: true, data: 'API Penomoran Surat Keluar FT aktif.' });
+}
+
+function doPost(e) {
+  let hasil;
+  try {
+    const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    hasil = { ok: true, data: proses(req) };
+  } catch (err) {
+    hasil = { ok: false, galat: err.message || String(err), kode: err.kode || '' };
+  }
+  return keluaran(hasil);
+}
+
+function keluaran(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+const AKSI_PUBLIK = {
+  info: () => ({
+    prodi: PRODI,
+    status_pemohon: STATUS_PEMOHON,
+    jenis: daftarJenis(true),
+    kode_universitas: pengaturan('kode_universitas', '071073'),
+    kode_fakultas: pengaturan('kode_fakultas', 'FT'),
+    hari_ini: hariIni(),
+  }),
+  ajukan: (r) => denganKunci(() => {
+    const d = validasiSurat(r.data || {}, true);
+    const S = new Tabel('Surat');
+    const kode = kodeLacakBaru(S);
+    const baru = S.tambah(Object.assign(d, {
+      kode_lacak: kode, sumber: 'permohonan', status: 'menunggu', catatan_admin: '', nomor_surat: '',
+      slot_id: '', diproses_oleh: '', diproses_at: '', dibuat_at: sekarang(),
+    }));
+    catatLog(null, baru.id, 'permohonan_baru', d.nama_pemohon);
+    return { kode_lacak: kode };
+  }),
+  cek: (r) => {
+    const kode = String(r.kode || '').trim().toUpperCase();
+    const s = new Tabel('Surat').semua().find((x) => x.kode_lacak === kode);
+    if (!s) throw galat('Kode lacak tidak ditemukan.');
+    return publikSurat(s);
+  },
+  login: (r) => {
+    const u = new Tabel('Pengguna').semua().find((x) => x.username === String(r.username || '').trim());
+    if (!u || hashPassword(String(r.password || ''), u.salt) !== u.hash) throw galat('Username atau password salah.');
+    const token = Utilities.getUuid() + Utilities.getUuid();
+    const sesi = { id: u.id, username: u.username, nama: u.nama, peran: u.peran };
+    CacheService.getScriptCache().put('sesi_' + token, JSON.stringify(sesi), SESI_DETIK);
+    catatLog(sesi, null, 'login', '');
+    return { token: token, pengguna: sesi };
+  },
+};
+
+const AKSI_ADMIN = {
+  logout: (r) => { CacheService.getScriptCache().remove('sesi_' + r.token); return true; },
+  saya: (r, u) => u,
+
+  dasbor: () => {
+    const tahun = Number(hariIni().slice(0, 4));
+    const surat = suratLengkap();
+    const slot = new Tabel('SlotNomor').semua().filter((s) => s.tahun === tahun);
+    return {
+      tahun: tahun,
+      menunggu: surat.filter((s) => s.status === 'menunggu').sort((a, b) => cmp(a.dibuat_at, b.dibuat_at)),
+      terbaru: surat.filter((s) => s.status === 'disetujui').sort((a, b) => cmp(b.diproses_at, a.diproses_at)).slice(0, 8),
+      terpakai: slot.filter((s) => s.status === 'terpakai').length,
+      cadangan: slot.filter((s) => s.status === 'cadangan').length,
+      terakhir: slot.reduce((m, s) => Math.max(m, s.nomor_urut), 0) || null,
+      belum_mulai: slot.length === 0,
+      mulai: cfgTahun(tahun).mulai,
+      nomor_awal: cfgTahun(tahun).nomorAwal,
+    };
+  },
+
+  daftarSurat: (r) => {
+    const q = String(r.q || '').toLowerCase().trim();
+    return suratLengkap()
+      .filter((s) => !r.status || r.status === 'semua' || s.status === r.status)
+      .filter((s) => !q || [s.nama_pemohon, s.keperluan, s.tujuan, s.nomor_surat, s.kode_lacak].join(' ').toLowerCase().indexOf(q) >= 0)
+      .sort((a, b) => cmp(b.dibuat_at, a.dibuat_at))
+      .slice(0, 300);
+  },
+
+  detailSurat: (r) => {
+    const s = suratLengkap().find((x) => x.id === Number(r.id));
+    if (!s) throw galat('Data tidak ditemukan.');
+    let pratinjau = null;
+    if (s.status === 'menunggu') {
+      try {
+        const rc = rencanaAlokasi(s.tanggal_surat);
+        pratinjau = { nomor_surat: formatNomor(rc.slot.nomor_urut, rc.slot.sisipan, s.kode_jenis, rc.tahun), cara: rc.cara };
+      } catch (err) {
+        pratinjau = { galat: err.message };
+      }
+    }
+    const log = new Tabel('Log').semua().filter((l) => l.surat_id === s.id).reverse();
+    return { surat: s, pratinjau: pratinjau, log: log };
+  },
+
+  simpanSurat: (r, u) => denganKunci(() => {
+    const S = new Tabel('Surat');
+    const s = S.semua().find((x) => x.id === Number(r.id));
+    if (!s) throw galat('Data tidak ditemukan.');
+    if (['menunggu', 'disetujui'].indexOf(s.status) < 0) throw galat('Data dengan status ini tidak dapat diubah.');
+    const d = validasiSurat(r.data || {}, false);
+    if (s.status === 'disetujui' && d.tanggal_surat !== s.tanggal_surat) {
+      throw galat('Tanggal surat yang sudah bernomor tidak dapat diubah. Batalkan nomor terlebih dahulu, lalu terbitkan ulang.');
+    }
+    // Hitung nomor dulu (bila disetujui) agar data tidak berubah sebagian saat gagal.
+    let rc = null;
+    if (r.setujui && s.status === 'menunggu') rc = rencanaAlokasi(d.tanggal_surat);
+    Object.assign(s, d, { catatan_admin: String((r.data || {}).catatan_admin || '').trim().slice(0, 1000) });
+    const jenis = jenisById(s.jenis_id);
+    if (s.status === 'disetujui') {
+      const slot = new Tabel('SlotNomor').semua().find((x) => x.id === s.slot_id);
+      if (slot) s.nomor_surat = formatNomor(slot.nomor_urut, slot.sisipan, jenis.kode, slot.tahun);
+    }
+    if (rc) {
+      const slot = terapkanAlokasi(rc, s.id);
+      Object.assign(s, {
+        status: 'disetujui', slot_id: slot.id, diproses_oleh: u.nama, diproses_at: sekarang(),
+        nomor_surat: formatNomor(slot.nomor_urut, slot.sisipan, jenis.kode, rc.tahun),
+      });
+      catatLog(u, s.id, 'terbitkan_nomor', s.nomor_surat + ' (' + rc.cara + ')');
+    } else {
+      catatLog(u, s.id, 'ubah_data', '');
+    }
+    S.ubah(s);
+    return { id: s.id, nomor_surat: s.nomor_surat, status: s.status };
+  }),
+
+  tolak: (r, u) => denganKunci(() => {
+    const S = new Tabel('Surat');
+    const s = S.semua().find((x) => x.id === Number(r.id));
+    if (!s || s.status !== 'menunggu') throw galat('Hanya permohonan berstatus menunggu yang dapat ditolak.');
+    const alasan = String(r.catatan || '').trim();
+    if (!alasan) throw galat('Isi alasan penolakan pada kolom catatan admin.');
+    Object.assign(s, { status: 'ditolak', catatan_admin: alasan, diproses_oleh: u.nama, diproses_at: sekarang() });
+    S.ubah(s);
+    catatLog(u, s.id, 'tolak', alasan);
+    return true;
+  }),
+
+  batalkan: (r, u) => denganKunci(() => {
+    const S = new Tabel('Surat');
+    const s = S.semua().find((x) => x.id === Number(r.id));
+    if (!s || s.status !== 'disetujui') throw galat('Hanya surat yang sudah bernomor yang dapat dibatalkan.');
+    lepasNomor(s.slot_id);
+    const lama = s.nomor_surat;
+    Object.assign(s, {
+      status: 'dibatalkan', slot_id: '',
+      catatan_admin: ((s.catatan_admin ? s.catatan_admin + '\n' : '') + 'Nomor ' + lama + ' dibatalkan & dikembalikan ke cadangan.'),
+    });
+    S.ubah(s);
+    catatLog(u, s.id, 'batalkan', lama);
+    return true;
+  }),
+
+  bukaKembali: (r, u) => denganKunci(() => {
+    const S = new Tabel('Surat');
+    const s = S.semua().find((x) => x.id === Number(r.id));
+    if (!s || ['ditolak', 'dibatalkan'].indexOf(s.status) < 0) throw galat('Data tidak dapat dibuka kembali.');
+    Object.assign(s, { status: 'menunggu', nomor_surat: '', slot_id: '' });
+    S.ubah(s);
+    catatLog(u, s.id, 'buka_kembali', '');
+    return true;
+  }),
+
+  buatLangsung: (r, u) => denganKunci(() => {
+    const d = validasiSurat(r.data || {}, false);
+    const rc = rencanaAlokasi(d.tanggal_surat);
+    const S = new Tabel('Surat');
+    const s = S.tambah(Object.assign(d, {
+      kode_lacak: kodeLacakBaru(S), sumber: 'langsung', status: 'menunggu',
+      catatan_admin: String((r.data || {}).catatan_admin || '').trim().slice(0, 1000),
+      nomor_surat: '', slot_id: '', diproses_oleh: '', diproses_at: '', dibuat_at: sekarang(),
+    }));
+    const slot = terapkanAlokasi(rc, s.id);
+    Object.assign(s, {
+      status: 'disetujui', slot_id: slot.id, diproses_oleh: u.nama, diproses_at: sekarang(),
+      nomor_surat: formatNomor(slot.nomor_urut, slot.sisipan, jenisById(s.jenis_id).kode, rc.tahun),
+    });
+    S.ubah(s);
+    catatLog(u, s.id, 'buat_langsung', s.nomor_surat + ' (' + rc.cara + ')');
+    return { id: s.id, nomor_surat: s.nomor_surat };
+  }),
+
+  agenda: (r) => {
+    const tahun = Number(r.tahun) || Number(hariIni().slice(0, 4));
+    const slot = {};
+    new Tabel('SlotNomor').semua().forEach((x) => { slot[x.id] = x; });
+    const tahunAda = {};
+    Object.keys(slot).forEach((k) => { tahunAda[slot[k].tahun] = 1; });
+    tahunAda[tahun] = 1;
+    const rows = suratLengkap()
+      .filter((s) => s.status === 'disetujui' && slot[s.slot_id] && slot[s.slot_id].tahun === tahun)
+      .filter((s) => !Number(r.bulan) || Number(s.tanggal_surat.slice(5, 7)) === Number(r.bulan))
+      .filter((s) => !r.prodi || s.prodi === r.prodi)
+      .filter((s) => !Number(r.jenis_id) || s.jenis_id === Number(r.jenis_id))
+      .map((s) => Object.assign(s, { nomor_urut: slot[s.slot_id].nomor_urut, sisipan: slot[s.slot_id].sisipan }))
+      .sort((a, b) => a.nomor_urut - b.nomor_urut || Number(a.sisipan || 0) - Number(b.sisipan || 0));
+    return { rows: rows, tahun_ada: Object.keys(tahunAda).map(Number).sort((a, b) => b - a), jenis: daftarJenis(false) };
+  },
+
+  peta: (r) => {
+    const tahun = Number(r.tahun) || Number(hariIni().slice(0, 4));
+    const bulan = Number(r.bulan) || Number(hariIni().slice(5, 7));
+    if (tahun <= Number(hariIni().slice(0, 4))) denganKunci(() => tutupHariTahun(tahun));
+    const surat = {};
+    new Tabel('Surat').semua().forEach((s) => { surat[s.id] = s; });
+    const awalan = tahun + '-' + ('0' + bulan).slice(-2);
+    return new Tabel('SlotNomor').semua()
+      .filter((s) => s.tahun === tahun && s.tanggal.slice(0, 7) === awalan)
+      .sort((a, b) => a.nomor_urut - b.nomor_urut || Number(a.sisipan || 0) - Number(b.sisipan || 0))
+      .map((s) => ({
+        nomor: s.nomor_urut + (s.sisipan ? '.' + s.sisipan : ''), tanggal: s.tanggal, status: s.status,
+        surat_id: s.surat_id, keterangan: s.surat_id && surat[s.surat_id] ? surat[s.surat_id].nomor_surat + ' — ' + surat[s.surat_id].keperluan : '',
+      }));
+  },
+
+  gantiPassword: (r, u) => denganKunci(() => {
+    const U = new Tabel('Pengguna');
+    const p = U.semua().find((x) => x.id === u.id);
+    if (!p || hashPassword(String(r.lama || ''), p.salt) !== p.hash) throw galat('Password lama salah.');
+    if (String(r.baru || '').length < 8) throw galat('Password baru minimal 8 karakter.');
+    p.salt = Utilities.getUuid();
+    p.hash = hashPassword(String(r.baru), p.salt);
+    U.ubah(p);
+    catatLog(u, null, 'ganti_password', '');
+    return true;
+  }),
+};
+
+// Hanya peran admin
+const AKSI_SUPERADMIN = {
+  jenisDaftar: () => daftarJenis(false).map((j) => Object.assign(j, {
+    dipakai: new Tabel('Surat').semua().filter((s) => s.jenis_id === j.id).length,
+  })),
+  jenisSimpan: (r, u) => denganKunci(() => {
+    const J = new Tabel('JenisSurat');
+    const d = r.data || {};
+    const kode = String(d.kode || '').trim();
+    const uraian = String(d.uraian || '').trim();
+    if (!/^[A-Za-z0-9.\-]{1,20}$/.test(kode) || !uraian) throw galat('Kode (huruf/angka/titik, tanpa spasi & garis miring) dan uraian wajib diisi.');
+    const semua = J.semua();
+    if (semua.some((j) => j.kode === kode && j.id !== Number(d.id))) throw galat('Kode ' + kode + ' sudah digunakan.');
+    const isi = { kode: kode, uraian: uraian, contoh: String(d.contoh || '').trim(), bidang: String(d.bidang || '').trim(), aktif: d.aktif ? 1 : 0 };
+    if (Number(d.id)) {
+      const j = semua.find((x) => x.id === Number(d.id));
+      if (!j) throw galat('Data tidak ditemukan.');
+      J.ubah(Object.assign(j, isi));
+    } else {
+      J.tambah(Object.assign(isi, { urutan: semua.reduce((m, x) => Math.max(m, x.urutan), 0) + 1 }));
+    }
+    catatLog(u, null, 'jenis_surat', kode + ' - ' + uraian);
+    return true;
+  }),
+
+  penggunaDaftar: () => new Tabel('Pengguna').semua().map((p) => ({ id: p.id, username: p.username, nama: p.nama, peran: p.peran })),
+  penggunaTambah: (r, u) => denganKunci(() => {
+    const d = r.data || {};
+    const U = new Tabel('Pengguna');
+    if (!/^[a-zA-Z0-9._]{3,30}$/.test(d.username || '') || !String(d.nama || '').trim() || ['admin', 'dekan'].indexOf(d.peran) < 0 || String(d.password || '').length < 8) {
+      throw galat('Username 3–30 karakter (huruf/angka/titik/garis bawah), nama wajib, password minimal 8 karakter.');
+    }
+    if (U.semua().some((p) => p.username === d.username)) throw galat('Username sudah dipakai.');
+    const salt = Utilities.getUuid();
+    U.tambah({ username: d.username, nama: String(d.nama).trim(), peran: d.peran, salt: salt, hash: hashPassword(String(d.password), salt) });
+    catatLog(u, null, 'tambah_pengguna', d.username);
+    return true;
+  }),
+  penggunaReset: (r, u) => denganKunci(() => {
+    const U = new Tabel('Pengguna');
+    const p = U.semua().find((x) => x.id === Number(r.id));
+    if (!p) throw galat('Pengguna tidak ditemukan.');
+    if (String(r.password || '').length < 8) throw galat('Password minimal 8 karakter.');
+    p.salt = Utilities.getUuid();
+    p.hash = hashPassword(String(r.password), p.salt);
+    U.ubah(p);
+    catatLog(u, null, 'reset_password', p.username);
+    return true;
+  }),
+  penggunaHapus: (r, u) => denganKunci(() => {
+    if (Number(r.id) === u.id) throw galat('Tidak dapat menghapus akun sendiri.');
+    const U = new Tabel('Pengguna');
+    const p = U.semua().find((x) => x.id === Number(r.id));
+    if (!p) throw galat('Pengguna tidak ditemukan.');
+    U.hapus(p);
+    catatLog(u, null, 'hapus_pengguna', p.username);
+    return true;
+  }),
+
+  pengaturanAmbil: () => {
+    const t = Number(hariIni().slice(0, 4));
+    const p = muatPengaturan();
+    const slot = new Tabel('SlotNomor').semua();
+    return {
+      kode_universitas: p.kode_universitas, kode_fakultas: p.kode_fakultas,
+      cadangan_hari_kerja: p.cadangan_hari_kerja, cadangan_akhir_pekan: p.cadangan_akhir_pekan,
+      izinkan_sisipan: p.izinkan_sisipan === '1',
+      tahun: [t, t + 1].map((th) => ({
+        tahun: th, mulai: cfgTahun(th).mulai, nomor_awal: cfgTahun(th).nomorAwal,
+        terkunci: slot.some((s) => s.tahun === th),
+      })),
+    };
+  },
+  pengaturanSimpan: (r, u) => denganKunci(() => {
+    const d = r.data || {};
+    const g = [];
+    if (!/^[^/\s]{1,20}$/.test(d.kode_universitas || '') || !/^[^/\s]{1,20}$/.test(d.kode_fakultas || '')) g.push('Kode universitas/fakultas wajib diisi tanpa spasi dan garis miring.');
+    const ch = Number(d.cadangan_hari_kerja), ca = Number(d.cadangan_akhir_pekan);
+    if (!(ch >= 0 && ch <= 50 && ca >= 0 && ca <= 50 && ch % 1 === 0 && ca % 1 === 0)) g.push('Jumlah cadangan harus bilangan bulat 0–50.');
+    const slot = new Tabel('SlotNomor').semua();
+    (d.tahun || []).forEach((t) => {
+      if (slot.some((s) => s.tahun === Number(t.tahun))) return;
+      if (!validTanggal(t.mulai) || t.mulai.slice(0, 4) !== String(t.tahun)) g.push('Tanggal mulai tahun ' + t.tahun + ' harus berada di tahun ' + t.tahun + '.');
+      if (!(Number(t.nomor_awal) >= 1)) g.push('Nomor awal tahun ' + t.tahun + ' minimal 1.');
+    });
+    if (g.length) throw galat(g.join(' '));
+    setPengaturan('kode_universitas', String(d.kode_universitas));
+    setPengaturan('kode_fakultas', String(d.kode_fakultas).toUpperCase());
+    setPengaturan('cadangan_hari_kerja', String(ch));
+    setPengaturan('cadangan_akhir_pekan', String(ca));
+    setPengaturan('izinkan_sisipan', d.izinkan_sisipan ? '1' : '0');
+    (d.tahun || []).forEach((t) => {
+      if (slot.some((s) => s.tahun === Number(t.tahun))) return;
+      setPengaturan('mulai_' + t.tahun, t.mulai);
+      setPengaturan('nomor_awal_' + t.tahun, String(Math.floor(Number(t.nomor_awal))));
+      setPengaturan('ditutup_' + t.tahun, tambahHari(t.mulai, -1));
+    });
+    catatLog(u, null, 'pengaturan', '');
+    return true;
+  }),
+};
+
+function proses(req) {
+  const aksi = String(req.aksi || '');
+  if (AKSI_PUBLIK[aksi]) return AKSI_PUBLIK[aksi](req);
+  const fn = AKSI_ADMIN[aksi] || AKSI_SUPERADMIN[aksi];
+  if (!fn) throw galat('Aksi tidak dikenal: ' + aksi);
+  const cache = CacheService.getScriptCache();
+  const raw = req.token ? cache.get('sesi_' + req.token) : null;
+  if (!raw) { const e = galat('Sesi berakhir. Silakan masuk kembali.'); e.kode = 'SESI'; throw e; }
+  cache.put('sesi_' + req.token, raw, SESI_DETIK); // perpanjang sesi
+  const u = JSON.parse(raw);
+  if (AKSI_SUPERADMIN[aksi] && u.peran !== 'admin') throw galat('Menu ini hanya untuk admin.');
+  return fn(req, u);
+}
+
+// ============================================================================
+//  LOGIKA PENOMORAN
+// ----------------------------------------------------------------------------
+//  - Nomor urut berjalan per tahun dan selalu naik mengikuti tanggal surat.
+//  - Setiap hari yang sudah lewat otomatis disimpankan sejumlah NOMOR CADANGAN
+//    (jumlah diatur di Pengaturan), baik hari itu ada permohonan maupun tidak.
+//    Hari ditutup otomatis tepat sebelum nomor baru dibuat.
+//  - Surat bertanggal hari ini  → nomor berikutnya (terbesar + 1).
+//  - Surat bertanggal mundur    → cadangan kosong: tanggal yg sama, lalu bulan
+//    yang sama, lalu yang terdekat — selama urutan nomor tetap sesuai tanggal.
+//  - Cadangan habis             → nomor sisipan angka: 104.1, 104.2, dst.
+// ============================================================================
+
+/** Pengaturan penomoran untuk satu tahun. */
+function cfgTahun(tahun) {
+  const p = muatPengaturan();
+  return {
+    mulai: p['mulai_' + tahun] || (tahun + '-01-01'),
+    nomorAwal: Math.max(1, Number(p['nomor_awal_' + tahun] || 1)),
+    ditutup: p['ditutup_' + tahun] || '',
+    cadKerja: Math.max(0, Number(p.cadangan_hari_kerja || 0)),
+    cadAkhirPekan: Math.max(0, Number(p.cadangan_akhir_pekan || 0)),
+    izinSisipan: (p.izinkan_sisipan || '1') === '1',
+  };
+}
+
+/**
+ * Inti algoritme (murni, tanpa menulis ke sheet).
+ * @param slots   seluruh slot pada tahun tsb (objek {id,tahun,nomor_urut,sisipan,tanggal,status,surat_id})
+ * @return {slot, cara, baru:[], ubah:[], ditutup}
+ */
+function hitungAlokasi(slots, tanggal, hariIniStr, cfg) {
+  if (!validTanggal(tanggal)) throw galat('Format tanggal tidak valid.');
+  if (tanggal > hariIniStr) throw galat('Nomor untuk tanggal yang akan datang belum dapat dibuat. Proses pada tanggal tersebut atau sesudahnya.');
+  const tahun = Number(tanggal.slice(0, 4));
+  if (tanggal < cfg.mulai) throw galat('Tanggal surat lebih awal dari tanggal mulai penomoran tahun ' + tahun + ' (' + cfg.mulai + ').');
+
+  const kerja = slots.map((s) => Object.assign({}, s));
+  const tutup = hitungTutupHari(kerja, tahun, hariIniStr, cfg);
+  tutup.baru.forEach((s) => kerja.push(s));
+  const berikut = () => kerja.reduce((m, s) => Math.max(m, s.nomor_urut), cfg.nomorAwal - 1) + 1;
+
+  let pilih, cara;
+  if (tanggal === hariIniStr) {
+    pilih = { tahun: tahun, nomor_urut: berikut(), sisipan: '', tanggal: tanggal, status: 'terpakai', surat_id: '', _baru: true };
+    kerja.push(pilih);
+    cara = 'baru';
+  } else {
+    let bawah = -Infinity, atas = Infinity;
+    kerja.forEach((s) => {
+      if (s.status !== 'terpakai') return;
+      if (s.tanggal < tanggal) bawah = Math.max(bawah, s.nomor_urut);
+      if (s.tanggal > tanggal) atas = Math.min(atas, s.nomor_urut);
+    });
+    const bulan = tanggal.slice(0, 7);
+    const kandidat = kerja
+      .filter((s) => s.status === 'cadangan' && !s.sisipan && s.nomor_urut > bawah && s.nomor_urut < atas)
+      .sort((a, b) =>
+        (b.tanggal === tanggal) - (a.tanggal === tanggal) ||
+        (b.tanggal.slice(0, 7) === bulan) - (a.tanggal.slice(0, 7) === bulan) ||
+        Math.abs(selisihHari(a.tanggal, tanggal)) - Math.abs(selisihHari(b.tanggal, tanggal)) ||
+        a.nomor_urut - b.nomor_urut);
+    if (kandidat.length) {
+      pilih = kandidat[0];
+      cara = pilih.tanggal === tanggal ? 'cadangan' : 'cadangan-terdekat';
+      pilih.status = 'terpakai';
+      pilih.tanggal = tanggal;
+      pilih._ubah = true;
+    } else {
+      if (!cfg.izinSisipan) throw galat('Nomor cadangan untuk tanggal ' + tanggal + ' sudah habis. Aktifkan nomor sisipan di Pengaturan atau gunakan tanggal lain.');
+      const dasar = kerja.filter((s) => s.tanggal <= tanggal && s.nomor_urut < atas).reduce((m, s) => Math.max(m, s.nomor_urut), -Infinity);
+      if (dasar === -Infinity) throw galat('Tidak ada nomor kosong sebelum tanggal ' + tanggal + ' dan nomor sisipan tidak dapat dibuat.');
+      const ke = kerja.filter((s) => s.nomor_urut === dasar && s.sisipan).reduce((m, s) => Math.max(m, Number(s.sisipan)), 0) + 1;
+      pilih = { tahun: tahun, nomor_urut: dasar, sisipan: String(ke), tanggal: tanggal, status: 'terpakai', surat_id: '', _baru: true };
+      kerja.push(pilih);
+      cara = 'sisipan';
+    }
+  }
+  return {
+    tahun: tahun, slot: pilih, cara: cara, ditutup: tutup.ditutup,
+    baru: kerja.filter((s) => s._baru), ubah: kerja.filter((s) => s._ubah && !s._baru),
+  };
+}
+
+/** Hitung nomor cadangan untuk hari-hari yang sudah lewat & belum ditutup. */
+function hitungTutupHari(slots, tahun, hariIniStr, cfg) {
+  const sampai = minStr(tambahHari(hariIniStr, -1), tahun + '-12-31');
+  const terakhir = cfg.ditutup || tambahHari(cfg.mulai, -1);
+  const baru = [];
+  if (sampai <= terakhir || sampai < cfg.mulai) return { baru: baru, ditutup: '' };
+  let no = slots.reduce((m, s) => Math.max(m, s.nomor_urut), cfg.nomorAwal - 1) + 1;
+  for (let d = tambahHari(terakhir, 1); d <= sampai; d = tambahHari(d, 1)) {
+    const dow = new Date(d + 'T00:00:00Z').getUTCDay(); // 0 Minggu, 6 Sabtu
+    const n = dow === 0 || dow === 6 ? cfg.cadAkhirPekan : cfg.cadKerja;
+    for (let i = 0; i < n; i++) baru.push({ tahun: tahun, nomor_urut: no++, sisipan: '', tanggal: d, status: 'cadangan', surat_id: '', _baru: true });
+  }
+  return { baru: baru, ditutup: sampai };
+}
+
+function rencanaAlokasi(tanggal) {
+  if (!validTanggal(tanggal)) throw galat('Format tanggal tidak valid.');
+  const tahun = Number(tanggal.slice(0, 4));
+  const slots = new Tabel('SlotNomor').semua().filter((s) => s.tahun === tahun);
+  return hitungAlokasi(slots, tanggal, hariIni(), cfgTahun(tahun));
+}
+
+/** Simpan hasil rencanaAlokasi ke sheet. Mengembalikan slot terpilih (dengan id). */
+function terapkanAlokasi(rc, suratId) {
+  const T = new Tabel('SlotNomor');
+  rc.slot.surat_id = suratId;
+  rc.ubah.forEach((s) => T.ubah(s));
+  T.tambahBanyak(rc.baru);
+  if (rc.ditutup) setPengaturan('ditutup_' + rc.tahun, rc.ditutup);
+  return rc.slot;
+}
+
+function tutupHariTahun(tahun) {
+  const T = new Tabel('SlotNomor');
+  const r = hitungTutupHari(T.semua().filter((s) => s.tahun === tahun), tahun, hariIni(), cfgTahun(tahun));
+  if (r.baru.length) T.tambahBanyak(r.baru);
+  if (r.ditutup) setPengaturan('ditutup_' + tahun, r.ditutup);
+}
+
+/** Kembalikan nomor menjadi cadangan (sisipan dihapus). */
+function lepasNomor(slotId) {
+  const T = new Tabel('SlotNomor');
+  const s = T.semua().find((x) => x.id === Number(slotId));
+  if (!s) return;
+  if (s.sisipan) T.hapus(s);
+  else T.ubah(Object.assign(s, { status: 'cadangan', surat_id: '' }));
+}
+
+function formatNomor(nomorUrut, sisipan, kodeJenis, tahun) {
+  return nomorUrut + (sisipan ? '.' + sisipan : '') + '/' + pengaturan('kode_universitas', '071073') + '/' +
+    pengaturan('kode_fakultas', 'FT') + '/' + kodeJenis + '/' + tahun;
+}
+
+// ============================================================================
+//  DATA & UTILITAS
+// ============================================================================
+function ss() { return SpreadsheetApp.getActiveSpreadsheet(); }
+
+function galat(pesan) { const e = new Error(pesan); e.pengguna = true; return e; }
+
+function denganKunci(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  _pengaturan = null; // baca ulang pengaturan terbaru setelah mendapat kunci
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+/** Akses sederhana ke satu sheet sebagai tabel (baris 1 = judul kolom). */
+function Tabel(nama) {
+  this.sh = ss().getSheetByName(nama);
+  if (!this.sh) throw galat('Sheet "' + nama + '" belum ada. Jalankan fungsi pasang() di editor Apps Script.');
+  this.kolom = SKEMA[nama];
+  this._data = null;
+}
+Tabel.prototype.semua = function () {
+  if (this._data) return this._data;
+  const n = this.sh.getLastRow() - 1;
+  const rows = n > 0 ? this.sh.getRange(2, 1, n, this.kolom.length).getValues() : [];
+  this._data = rows.map((r, i) => {
+    const o = { _baris: i + 2 };
+    this.kolom.forEach((c, j) => { o[c] = bacaSel(c, r[j]); });
+    return o;
+  });
+  return this._data;
+};
+Tabel.prototype._baris = function (o) { return this.kolom.map((c) => tulisSel(o[c])); };
+Tabel.prototype.tambahBanyak = function (list) {
+  if (!list.length) return list;
+  const semua = this.semua();
+  let id = this.kolom[0] === 'id' ? semua.reduce((m, x) => Math.max(m, x.id || 0), 0) : 0;
+  const awal = this.sh.getLastRow() + 1;
+  pastikanBaris(this.sh, awal + list.length - 1);
+  list.forEach((o, i) => {
+    if (this.kolom[0] === 'id') o.id = ++id;
+    delete o._baru;
+    o._baris = awal + i;
+  });
+  this.sh.getRange(awal, 1, list.length, this.kolom.length).setNumberFormat('@').setValues(list.map((o) => this._baris(o)));
+  list.forEach((o) => semua.push(o));
+  return list;
+};
+Tabel.prototype.tambah = function (o) { return this.tambahBanyak([o])[0]; };
+Tabel.prototype.ubah = function (o) {
+  delete o._ubah;
+  this.sh.getRange(o._baris, 1, 1, this.kolom.length).setValues([this._baris(o)]);
+};
+Tabel.prototype.hapus = function (o) {
+  this.sh.deleteRow(o._baris);
+  this._data = null;
+};
+
+/** Tambah baris kosong bila sheet belum cukup panjang. */
+function pastikanBaris(sh, akhir) {
+  const maks = sh.getMaxRows();
+  if (akhir > maks) sh.insertRowsAfter(maks, Math.max(akhir - maks, 500));
+}
+
+function bacaSel(kolom, v) {
+  if (v instanceof Date) {
+    const jam = v.getHours() || v.getMinutes() || v.getSeconds();
+    v = Utilities.formatDate(v, TZ, jam ? 'yyyy-MM-dd HH:mm:ss' : 'yyyy-MM-dd');
+  }
+  if (KOLOM_ANGKA.indexOf(kolom) >= 0) return v === '' || v === null ? null : Number(v);
+  if (v === null || v === undefined) return '';
+  v = String(v);
+  return /^'[=+\-@]/.test(v) ? v.slice(1) : v;
+}
+
+function tulisSel(v) {
+  if (v === null || v === undefined) return '';
+  const s = String(v);
+  return /^[=+\-@]/.test(s) ? "'" + s : s; // cegah isian dianggap rumus
+}
+
+let _pengaturan = null;
+function muatPengaturan() {
+  if (_pengaturan) return _pengaturan;
+  _pengaturan = {};
+  const sh = ss().getSheetByName('Pengaturan');
+  if (sh && sh.getLastRow() > 1) {
+    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach((r) => { _pengaturan[String(r[0])] = bacaSel('nilai', r[1]); });
+  }
+  return _pengaturan;
+}
+function pengaturan(k, def) { const v = muatPengaturan()[k]; return v === undefined || v === '' ? def : v; }
+function setPengaturan(k, v) {
+  const sh = ss().getSheetByName('Pengaturan');
+  const n = sh.getLastRow() - 1;
+  const kunci = n > 0 ? sh.getRange(2, 1, n, 1).getValues().map((r) => String(r[0])) : [];
+  const i = kunci.indexOf(k);
+  if (i >= 0) sh.getRange(i + 2, 2).setNumberFormat('@').setValue(String(v));
+  else {
+    pastikanBaris(sh, sh.getLastRow() + 1);
+    sh.getRange(sh.getLastRow() + 1, 1, 1, 2).setNumberFormat('@').setValues([[k, String(v)]]);
+  }
+  muatPengaturan()[k] = String(v);
+}
+
+function catatLog(u, suratId, aksi, detail) {
+  const sh = ss().getSheetByName('Log');
+  if (!sh) return;
+  pastikanBaris(sh, sh.getLastRow() + 1);
+  sh.getRange(sh.getLastRow() + 1, 1, 1, 5).setNumberFormat('@')
+    .setValues([[sekarang(), u ? u.nama : 'Pemohon', suratId ? String(suratId) : '', aksi, tulisSel(detail || '')]]);
+}
+
+function daftarJenis(aktifSaja) {
+  return new Tabel('JenisSurat').semua()
+    .filter((j) => !aktifSaja || j.aktif === 1)
+    .sort((a, b) => a.urutan - b.urutan)
+    .map((j) => ({ id: j.id, kode: j.kode, uraian: j.uraian, contoh: j.contoh, bidang: j.bidang, aktif: j.aktif, urutan: j.urutan }));
+}
+function jenisById(id) {
+  const j = new Tabel('JenisSurat').semua().find((x) => x.id === Number(id));
+  if (!j) throw galat('Jenis surat tidak ditemukan.');
+  return j;
+}
+
+function suratLengkap() {
+  const jenis = {};
+  new Tabel('JenisSurat').semua().forEach((j) => { jenis[j.id] = j; });
+  return new Tabel('Surat').semua().map((s) => Object.assign({}, s, {
+    kode_jenis: jenis[s.jenis_id] ? jenis[s.jenis_id].kode : '?',
+    uraian_jenis: jenis[s.jenis_id] ? jenis[s.jenis_id].uraian : '',
+  }));
+}
+
+function publikSurat(s) {
+  const j = new Tabel('JenisSurat').semua().find((x) => x.id === s.jenis_id) || {};
+  return {
+    kode_lacak: s.kode_lacak, status: s.status, nomor_surat: s.status === 'disetujui' ? s.nomor_surat : '',
+    nama_pemohon: s.nama_pemohon, status_pemohon: s.status_pemohon, prodi: s.prodi, tanggal_surat: s.tanggal_surat,
+    kode_jenis: j.kode || '', uraian_jenis: j.uraian || '', keperluan: s.keperluan, tujuan: s.tujuan,
+    atas_nama: s.atas_nama, catatan_admin: s.catatan_admin, dibuat_at: s.dibuat_at,
+  };
+}
+
+function validasiSurat(d, publik) {
+  const v = {
+    nama_pemohon: String(d.nama_pemohon || '').trim(),
+    status_pemohon: String(d.status_pemohon || '').trim(),
+    kontak: String(d.kontak || '').trim(),
+    prodi: String(d.prodi || '').trim(),
+    tanggal_surat: String(d.tanggal_surat || '').trim(),
+    jenis_id: Number(d.jenis_id) || 0,
+    keperluan: String(d.keperluan || '').trim(),
+    tujuan: String(d.tujuan || '').trim(),
+    atas_nama: String(d.atas_nama || '').trim(),
+  };
+  const g = [];
+  if (!v.nama_pemohon) g.push('Nama pemohon wajib diisi.');
+  if (STATUS_PEMOHON.indexOf(v.status_pemohon) < 0) g.push('Pilih status pemohon.');
+  if (PRODI.indexOf(v.prodi) < 0) g.push('Pilih program studi.');
+  if (!validTanggal(v.tanggal_surat)) g.push('Tanggal surat tidak valid.');
+  const j = new Tabel('JenisSurat').semua().find((x) => x.id === v.jenis_id);
+  if (!j || (publik && j.aktif !== 1)) g.push('Pilih jenis surat.');
+  if (!v.keperluan) g.push('Keperluan / perihal surat wajib diisi.');
+  if (!v.tujuan) g.push('Tujuan surat (ditujukan kepada) wajib diisi.');
+  Object.keys(v).forEach((k) => { if (String(v[k]).length > 500) g.push('Isian "' + k + '" terlalu panjang.'); });
+  if (g.length) throw galat(g.join(' '));
+  return v;
+}
+
+function kodeLacakBaru(S) {
+  const huruf = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const ada = {};
+  S.semua().forEach((s) => { ada[s.kode_lacak] = 1; });
+  let k;
+  do {
+    k = '';
+    for (let i = 0; i < 8; i++) k += huruf.charAt(Math.floor(Math.random() * huruf.length));
+  } while (ada[k]);
+  return k;
+}
+
+function hashPassword(pw, salt) {
+  let h = salt + ':' + pw;
+  for (let i = 0; i < 200; i++) {
+    h = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, h + salt, Utilities.Charset.UTF_8));
+  }
+  return h;
+}
+
+function hariIni() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
+function sekarang() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
+function validTanggal(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s))) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return !isNaN(d) && d.toISOString().slice(0, 10) === s;
+}
+function tambahHari(s, n) {
+  const d = new Date(s + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+function selisihHari(a, b) { return (new Date(a + 'T00:00:00Z') - new Date(b + 'T00:00:00Z')) / 86400000; }
+function minStr(a, b) { return a < b ? a : b; }
+function cmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }

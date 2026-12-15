@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ajukan Nomor Surat — Penomoran Surat Keluar Fakultas Teknik</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="index.html"><span class="logo">FT</span> <span>Penomoran Surat Keluar Fakultas Teknik</span></a>
+    <nav><a href="index.html" class="aktif">Ajukan Nomor</a><a href="cek.html">Cek Status</a><a href="admin.html">Masuk Admin</a></nav>
+  </div>
+</header>
+<main class="wrap">
+  <section class="hero">
+    <h1>Permohonan Nomor Surat Keluar</h1>
+    <p>Untuk mahasiswa, dosen, dan tendik Fakultas Teknik. Isi formulir di bawah; permohonan akan diperiksa oleh admin/dekan sebelum nomor diterbitkan.
+    Simpan <b>kode lacak</b> yang muncul setelah mengirim untuk memantau status dan melihat nomor surat Anda.</p>
+  </section>
+  <div class="card">
+    <div id="pesan"></div>
+    <div id="memuat" class="memuat">Memuat formulir…</div>
+    <form id="form" class="hidden">
+      <div id="kolom"></div>
+      <div class="aksi"><button class="btn btn-utama" id="kirim">Kirim Permohonan</button></div>
+    </form>
+  </div>
+  <p class="muted center" id="format"></p>
+</main>
+<footer class="wrap foot">Fakultas Teknik · Sistem Penomoran Surat Keluar</footer>
+<script src="assets/config.js"></script>
+<script src="assets/app.js"></script>
+<script>
+(async () => {
+  const pesan = document.getElementById('pesan');
+  try {
+    const info = await api('info');
+    document.getElementById('kolom').innerHTML = formSuratHtml(info);
+    document.getElementById('format').innerHTML = `Format nomor: <code>nomorUrut/${esc(info.kode_universitas)}/${esc(info.kode_fakultas)}/jenisSurat/tahun</code>`;
+    document.getElementById('form').classList.remove('hidden');
+  } catch (e) {
+    pesan.innerHTML = alertHtml(esc(e.message));
+  } finally {
+    document.getElementById('memuat').classList.add('hidden');
+  }
+  document.getElementById('form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    pesan.innerHTML = '';
+    try {
+      const r = await sibuk(document.getElementById('kirim'), () => api('ajukan', { data: dataForm(ev.target) }));
+      location.href = 'cek.html?kode=' + encodeURIComponent(r.kode_lacak) + '&baru=1';
+    } catch (e) {
+      pesan.innerHTML = alertHtml(esc(e.message));
+      window.scrollTo(0, 0);
+    }
+  });
+})();
+</script>
+</body>
+</html>

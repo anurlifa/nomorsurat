@@ -1,0 +1,99 @@
+// Jalankan: node tests/test-api.js
+const { buatKonteks } = require('./gas-mock');
+let gagal = 0;
+function cek(nama, hasil, harap) {
+  const ok = JSON.stringify(hasil) === JSON.stringify(harap);
+  if (!ok) gagal++;
+  console.log(`${ok ? '✔' : '✘'} ${nama}${ok ? '' : ` — dapat ${JSON.stringify(hasil)}, harap ${JSON.stringify(harap)}`}`);
+}
+
+const k = buatKonteks({ sekarang: '2026-08-03' });
+k.api.pasang();
+const P = (b) => { const r = k.panggil(b); if (!r.ok) throw new Error(r.galat); return r.data; };
+const coba = (b) => k.panggil(b);
+
+// --- login & pengaturan ---
+cek('login salah ditolak', coba({ aksi: 'login', username: 'admin', password: 'x' }).ok, false);
+const token = P({ aksi: 'login', username: 'admin', password: 'admin123' }).token;
+cek('aksi admin tanpa token ditolak', coba({ aksi: 'dasbor' }).kode, 'SESI');
+const A = (aksi, isi = {}) => P(Object.assign({ aksi, token }, isi));
+const info = P({ aksi: 'info' });
+cek('42 kode jenis aktif', info.jenis.length, 42);
+const J = Object.fromEntries(info.jenis.map((j) => [j.kode, j.id]));
+
+A('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_akhir_pekan: 0, izinkan_sisipan: true,
+  tahun: [{ tahun: 2026, mulai: '2026-08-03', nomor_awal: 100 }, { tahun: 2027, mulai: '2027-01-01', nomor_awal: 1 }] } });
+
+const isi = (tgl, kode = 'KL') => ({ nama_pemohon: 'Uji', status_pemohon: 'Dosen', prodi: 'Teknik Informatika', tanggal_surat: tgl,
+  jenis_id: J[kode], keperluan: 'Keperluan uji', tujuan: 'Tujuan uji', atas_nama: '' });
+const buat = (tgl, kode = 'KL') => A('buatLangsung', { data: isi(tgl, kode) }).nomor_surat;
+const no = (s) => s.split('/')[0];
+const hari = (t) => { k.jam.sekarang = t; };
+
+// --- skenario sama dengan versi PHP ---
+hari('2026-08-03');
+cek('format nomor', buat('2026-08-03'), '100/071073/FT/KL/2026');
+cek('3 Agt ke-2', no(buat('2026-08-03')), '101');
+hari('2026-08-06');
+cek('6 Agt hari ini (3–5 Agt dicadangkan 102–110)', no(buat('2026-08-06')), '111');
+cek('mundur 4 Agt (hari kosong)', no(buat('2026-08-04')), '105');
+cek('mundur 3 Agt', no(buat('2026-08-03')), '102');
+hari('2026-12-15');
+cek('15 Des mundur 8 Agt (Sabtu) → cadangan terdekat', no(buat('2026-08-08')), '115');
+cek('mundur 5 Agt 3x', [buat('2026-08-05'), buat('2026-08-05'), buat('2026-08-05')].map(no), ['108', '109', '110']);
+cek('5 Agt ke-4 pakai sisa cadangan 4 Agt', no(buat('2026-08-05')), '106');
+cek('mundur 4 Agt', [buat('2026-08-04'), buat('2026-08-04')].map(no), ['103', '104']);
+cek('sisipan angka', [buat('2026-08-04'), buat('2026-08-04')].map(no), ['105.1', '105.2']);
+for (let i = 3; i <= 10; i++) buat('2026-08-04');
+cek('sisipan ke-11', no(buat('2026-08-04')), '105.11');
+cek('kode akademik', buat('2026-08-04', 'AK.Vf').split('/').slice(1).join('/'), '071073/FT/AK.Vf/2026');
+cek('tanggal depan ditolak', coba({ aksi: 'buatLangsung', token, data: isi('2026-12-20') }).ok, false);
+
+// --- urutan nomor konsisten dengan tanggal ---
+const slot = k.spreadsheet.getSheetByName('SlotNomor')._data().slice(1)
+  .map((r) => ({ no: Number(r[2]), sis: Number(r[3] || 0), tgl: r[4], st: r[5] })).filter((s) => s.st === 'terpakai')
+  .sort((a, b) => a.no - b.no || a.sis - b.sis);
+cek('nomor terpakai urut sesuai tanggal', slot.every((s, i) => i === 0 || slot[i - 1].tgl <= s.tgl), true);
+
+// --- alur permohonan publik ---
+const kode = P({ aksi: 'ajukan', data: Object.assign(isi('2026-08-07', 'AK.IId'), { nama_pemohon: 'Budi', kontak: '0812' }) }).kode_lacak;
+cek('cek status menunggu', P({ aksi: 'cek', kode }).status, 'menunggu');
+const sid = A('dasbor').menunggu[0].id;
+const det = A('detailSurat', { id: sid });
+cek('pratinjau 7 Agt (antara 111 dan 115)', det.pratinjau.nomor_surat, '112/071073/FT/AK.IId/2026');
+cek('pratinjau tidak menyimpan', A('detailSurat', { id: sid }).pratinjau.nomor_surat, '112/071073/FT/AK.IId/2026');
+cek('tolak tanpa alasan ditolak', coba({ aksi: 'tolak', token, id: sid }).ok, false);
+A('simpanSurat', { id: sid, setujui: true, data: Object.assign(isi('2026-08-07', 'AK.IId'), { nama_pemohon: 'Budi S.', catatan_admin: 'nama dirapikan' }) });
+const c = P({ aksi: 'cek', kode });
+cek('disetujui + diubah', [c.status, c.nomor_surat, c.nama_pemohon], ['disetujui', '112/071073/FT/AK.IId/2026', 'Budi S.']);
+cek('ubah tanggal surat bernomor ditolak', coba({ aksi: 'simpanSurat', token, id: sid, data: isi('2026-08-10', 'AK.IId') }).ok, false);
+A('simpanSurat', { id: sid, data: isi('2026-08-07', 'UD') });
+cek('ganti jenis → nomor ikut', P({ aksi: 'cek', kode }).nomor_surat, '112/071073/FT/UD/2026');
+A('batalkan', { id: sid });
+cek('batalkan', P({ aksi: 'cek', kode }).status, 'dibatalkan');
+cek('nomor dibatalkan dipakai ulang', no(buat('2026-08-07')), '112');
+
+// --- tolak ---
+const kode2 = P({ aksi: 'ajukan', data: isi('2026-12-15') }).kode_lacak;
+const sid2 = A('dasbor').menunggu[0].id;
+A('tolak', { id: sid2, catatan: 'Ajukan ke BAAK' });
+cek('ditolak + catatan', [P({ aksi: 'cek', kode: kode2 }).status, P({ aksi: 'cek', kode: kode2 }).catatan_admin], ['ditolak', 'Ajukan ke BAAK']);
+
+// --- agenda, peta, pengguna ---
+cek('agenda terurut', A('agenda', { tahun: 2026, bulan: 8 }).rows.slice(0, 3).map((r) => no(r.nomor_surat)), ['100', '101', '102']);
+cek('peta Agustus ada cadangan', A('peta', { tahun: 2026, bulan: 8 }).some((x) => x.status === 'cadangan'), true);
+A('penggunaTambah', { data: { username: 'dekan', nama: 'Dekan FT', peran: 'dekan', password: 'rahasia123' } });
+const tDekan = P({ aksi: 'login', username: 'dekan', password: 'rahasia123' }).token;
+cek('dekan tidak bisa buka pengaturan', coba({ aksi: 'pengaturanAmbil', token: tDekan }).ok, false);
+cek('dekan bisa dasbor', coba({ aksi: 'dasbor', token: tDekan }).ok, true);
+cek('isian rumus tidak dieksekusi', (P({ aksi: 'ajukan', data: Object.assign(isi('2026-12-15'), { keperluan: '=HYPERLINK("x")' }) }), A('daftarSurat', { status: 'menunggu' })[0].keperluan), '=HYPERLINK("x")');
+
+// --- pergantian tahun ---
+hari('2027-01-04');
+buat('2026-12-30');
+cek('2027 mulai dari 1 (1 Jan Jumat dicadangkan 1–3)', no(buat('2027-01-04')), '4');
+cek('mundur 1 Jan 2027', no(buat('2027-01-01')), '1');
+cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
+
+console.log(gagal ? `\n${gagal} pengujian GAGAL` : '\nSemua pengujian lulus');
+process.exit(gagal ? 1 : 0);

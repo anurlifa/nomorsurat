@@ -1,0 +1,364 @@
+// Halaman admin/dekan (aplikasi satu halaman dengan rute #hash).
+const isi = document.getElementById('isi');
+const nav = document.getElementById('nav');
+let SAYA = JSON.parse(localStorage.getItem('ns_pengguna') || 'null');
+let INFO = null;
+
+const MENU = [
+  ['dasbor', 'Dasbor'], ['permohonan', 'Permohonan'], ['buat', 'Buat Nomor'], ['agenda', 'Buku Agenda'], ['peta', 'Peta Nomor'],
+  ['jenis', 'Jenis Surat', 'admin'], ['pengguna', 'Pengguna', 'admin'], ['pengaturan', 'Pengaturan', 'admin'],
+];
+const CARA = {
+  baru: 'nomor berikutnya', cadangan: 'nomor cadangan pada tanggal tsb',
+  'cadangan-terdekat': 'nomor cadangan terdekat yang masih urut', sisipan: 'nomor sisipan, karena cadangan sudah habis',
+};
+
+function flash(pesan, jenis = 'sukses') { sessionStorage.setItem('ns_flash', JSON.stringify({ pesan, jenis })); }
+function ambilFlash() {
+  const f = JSON.parse(sessionStorage.getItem('ns_flash') || 'null');
+  sessionStorage.removeItem('ns_flash');
+  return f ? alertHtml(f.pesan, f.jenis) : '';
+}
+function pergi(hash) { if (location.hash === hash) rute(); else location.hash = hash; }
+function rangkum(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; }
+
+function gambarNav() {
+  if (!SAYA) { nav.innerHTML = '<a href="index.html">← Halaman pemohon</a>'; return; }
+  const aktif = (location.hash.slice(1) || 'dasbor').split(/[/?]/)[0];
+  nav.innerHTML = MENU.filter((m) => !m[2] || SAYA.peran === 'admin')
+    .map((m) => `<a href="#${m[0]}" class="${aktif === m[0] ? 'aktif' : ''}">${m[1]}</a>`).join('') +
+    `<a href="#akun" class="muted">${esc(SAYA.nama)}</a><a href="#" id="keluar" class="muted">Keluar</a>`;
+  document.getElementById('keluar').onclick = async (e) => {
+    e.preventDefault();
+    try { await api('logout'); } catch (_) { /* abaikan */ }
+    keluar();
+  };
+}
+function keluar(pesan) {
+  localStorage.removeItem('ns_token'); localStorage.removeItem('ns_pengguna'); SAYA = null;
+  if (pesan) flash(pesan, 'info');
+  pergi('#login');
+}
+
+async function rute() {
+  gambarNav();
+  const [hal, arg] = (location.hash.slice(1) || 'dasbor').split('/');
+  if (!SAYA && hal !== 'login') return pergi('#login');
+  if (SAYA && hal === 'login') return pergi('#dasbor');
+  const halaman = { login: halLogin, dasbor: halDasbor, permohonan: halDaftar, surat: halSurat, buat: halBuat, agenda: halAgenda,
+    peta: halPeta, jenis: halJenis, pengguna: halPengguna, pengaturan: halPengaturan, akun: halAkun }[hal.split('?')[0]] || halDasbor;
+  isi.innerHTML = '<div class="memuat">Memuat…</div>';
+  try {
+    if (SAYA && !INFO) INFO = await api('info');
+    await halaman(arg, new URLSearchParams(hal.split('?')[1] || ''));
+  } catch (e) {
+    if (e.kode === 'SESI') return keluar(e.message);
+    isi.innerHTML = alertHtml(esc(e.message));
+  }
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', rute);
+
+/** Pasang penanganan submit form dengan tampilan galat. */
+function saatKirim(form, fn) {
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const tombol = ev.submitter || form.querySelector('button');
+    const kotak = form.querySelector('.galat-form') || form.insertAdjacentElement('afterbegin', Object.assign(document.createElement('div'), { className: 'galat-form' }));
+    kotak.innerHTML = '';
+    try {
+      await sibuk(tombol, () => fn(dataForm(form), tombol ? tombol.value : ''));
+    } catch (e) {
+      if (e.kode === 'SESI') return keluar(e.message);
+      kotak.innerHTML = alertHtml(esc(e.message));
+      kotak.scrollIntoView({ block: 'center' });
+    }
+  });
+}
+
+// ---------------------------------------------------------------- LOGIN
+async function halLogin() {
+  isi.innerHTML = `<div class="card kecil"><h1>Masuk Admin / Dekan</h1>${ambilFlash()}
+    <form id="f"><label>Username <input name="username" required autofocus></label>
+    <label>Password <input type="password" name="password" required></label>
+    <div class="aksi"><button class="btn btn-utama">Masuk</button> <a href="index.html">← Halaman pemohon</a></div></form></div>`;
+  saatKirim(document.getElementById('f'), async (d) => {
+    const r = await api('login', d);
+    localStorage.setItem('ns_token', r.token);
+    localStorage.setItem('ns_pengguna', JSON.stringify(r.pengguna));
+    SAYA = r.pengguna;
+    pergi('#dasbor');
+  });
+}
+
+// ---------------------------------------------------------------- DASBOR
+async function halDasbor() {
+  const d = await api('dasbor');
+  isi.innerHTML = `<h1>Dasbor</h1>${ambilFlash()}
+  ${d.belum_mulai && SAYA.peran === 'admin' ? alertHtml(`Belum ada nomor yang diterbitkan pada tahun ${d.tahun}. Periksa <a href="#pengaturan">tanggal mulai &amp; nomor awal</a> penomoran tahun ini sebelum menerbitkan nomor pertama (saat ini mulai <b>${tglIndo(d.mulai)}</b> dari nomor <b>${d.nomor_awal}</b>).`, 'info') : ''}
+  <div class="stat-grid">
+    <div class="stat"><span>${d.menunggu.length}</span>Permohonan menunggu</div>
+    <div class="stat"><span>${d.terpakai}</span>Nomor terpakai ${d.tahun}</div>
+    <div class="stat"><span>${d.cadangan}</span>Nomor cadangan tersedia</div>
+    <div class="stat"><span>${d.terakhir || '-'}</span>Nomor urut terakhir</div>
+  </div>
+  <div class="card"><div class="baris-judul"><h2>Permohonan menunggu</h2><a class="btn" href="#buat">+ Buat nomor langsung</a></div>
+  ${d.menunggu.length ? `<table class="tabel"><tr><th>Diajukan</th><th>Pemohon</th><th>Prodi</th><th>Tgl surat</th><th>Jenis</th><th>Keperluan</th><th></th></tr>
+    ${d.menunggu.map((s) => `<tr><td>${esc(s.dibuat_at)}</td><td>${esc(s.nama_pemohon)}<br><small class="muted">${esc(s.status_pemohon)}</small></td>
+      <td>${esc(s.prodi)}</td><td>${tglIndo(s.tanggal_surat)}${s.tanggal_surat > INFO.hari_ini ? '<br><small class="badge badge-menunggu">akan datang</small>' : ''}</td>
+      <td>${esc(s.kode_jenis)}</td><td>${esc(rangkum(s.keperluan, 70))}</td>
+      <td><a class="btn btn-kecil btn-utama" href="#surat/${s.id}">Periksa</a></td></tr>`).join('')}</table>`
+    : '<p class="muted">Tidak ada permohonan yang menunggu.</p>'}</div>
+  <div class="card"><h2>Nomor terbit terakhir</h2>
+  ${d.terbaru.length ? `<table class="tabel"><tr><th>Nomor surat</th><th>Tgl surat</th><th>Keperluan</th><th>Pemohon</th></tr>
+    ${d.terbaru.map((s) => `<tr><td><a href="#surat/${s.id}"><b>${esc(s.nomor_surat)}</b></a></td><td>${tglIndo(s.tanggal_surat)}</td><td>${esc(rangkum(s.keperluan, 70))}</td><td>${esc(s.nama_pemohon)}</td></tr>`).join('')}</table>`
+    : '<p class="muted">Belum ada.</p>'}</div>`;
+}
+
+// ---------------------------------------------------------------- DAFTAR PERMOHONAN
+async function halDaftar(_, q) {
+  const status = q.get('status') || 'menunggu', cari = q.get('q') || '';
+  const list = await api('daftarSurat', { status, q: cari });
+  const pil = { menunggu: 'Menunggu', disetujui: 'Disetujui', ditolak: 'Ditolak', dibatalkan: 'Dibatalkan', semua: 'Semua' };
+  isi.innerHTML = `<h1>Permohonan Nomor Surat</h1>
+  <form class="card inline-form" id="f">
+    <label>Status <select name="status">${Object.entries(pil).map(([k, v]) => `<option value="${k}" ${k === status ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label>Cari <input name="q" value="${esc(cari)}" placeholder="nama, keperluan, nomor, kode lacak"></label>
+    <button class="btn">Tampilkan</button></form>
+  <div class="card">${list.length ? `<table class="tabel"><tr><th>Diajukan</th><th>Pemohon</th><th>Prodi</th><th>Tgl surat</th><th>Jenis</th><th>Keperluan</th><th>Status</th><th>Nomor</th><th></th></tr>
+    ${list.map((s) => `<tr><td>${esc(s.dibuat_at)}${s.sumber === 'langsung' ? '<br><small class="muted">dibuat langsung</small>' : ''}</td>
+      <td>${esc(s.nama_pemohon)}</td><td>${esc(s.prodi)}</td><td>${tglIndo(s.tanggal_surat)}</td><td>${esc(s.kode_jenis)}</td>
+      <td>${esc(rangkum(s.keperluan, 60))}</td><td>${labelStatus(s.status)}</td><td>${esc(s.nomor_surat)}</td>
+      <td><a class="btn btn-kecil" href="#surat/${s.id}">Buka</a></td></tr>`).join('')}</table>` : '<p class="muted">Tidak ada data.</p>'}</div>`;
+  document.getElementById('f').onsubmit = (e) => {
+    e.preventDefault();
+    const d = dataForm(e.target);
+    pergi('#permohonan?' + new URLSearchParams(d));
+  };
+}
+
+// ---------------------------------------------------------------- DETAIL SURAT
+async function halSurat(id) {
+  const { surat: s, pratinjau: p, log } = await api('detailSurat', { id });
+  const bisaUbah = s.status === 'menunggu' || s.status === 'disetujui';
+  isi.innerHTML = `<p><a href="#permohonan">← Daftar permohonan</a></p>${ambilFlash()}
+  <div class="baris-judul"><h1>${s.sumber === 'langsung' ? 'Surat (dibuat langsung)' : 'Permohonan'} <span class="kode">${esc(s.kode_lacak)}</span></h1>${labelStatus(s.status)}</div>
+  ${s.status === 'disetujui' ? `<div class="card"><div class="muted">Nomor surat</div><div class="nomor-besar">${esc(s.nomor_surat)}</div>
+    <small class="muted">Diterbitkan oleh ${esc(s.diproses_oleh || '-')} pada ${esc(s.diproses_at)}</small></div>` : ''}
+  ${p ? (p.galat ? `<div class="card card-peringatan"><b>Belum dapat diberi nomor:</b> ${esc(p.galat)}</div>`
+    : `<div class="card card-info">Bila disetujui sekarang, nomor yang akan diterbitkan: <b>${esc(p.nomor_surat)}</b> <small class="muted">(${CARA[p.cara]})</small></div>`) : ''}
+  <div class="card"><form id="f">
+  ${bisaUbah ? `${formSuratHtml(INFO, s)}
+    <label>Catatan admin (alasan penolakan / catatan perubahan — terlihat oleh pemohon)
+      <textarea name="catatan_admin" rows="2">${esc(s.catatan_admin)}</textarea></label>
+    <div class="aksi">${s.status === 'menunggu'
+      ? `<button class="btn btn-utama" value="setujui">✔ Simpan &amp; Setujui (terbitkan nomor)</button>
+         <button class="btn" value="simpan">Simpan perubahan saja</button>
+         <button class="btn btn-bahaya" value="tolak" formnovalidate>✘ Tolak</button>`
+      : `<button class="btn btn-utama" value="simpan">Simpan perubahan</button>
+         <button class="btn btn-bahaya" value="batalkan" formnovalidate>Batalkan nomor</button>`}</div>`
+    : `<dl class="detail">
+      <dt>Pemohon</dt><dd>${esc(s.nama_pemohon)} (${esc(s.status_pemohon)}) ${esc(s.kontak)}</dd>
+      <dt>Prodi</dt><dd>${esc(s.prodi)}</dd><dt>Tanggal surat</dt><dd>${tglIndo(s.tanggal_surat)}</dd>
+      <dt>Jenis</dt><dd>${esc(s.kode_jenis + ' — ' + s.uraian_jenis)}</dd><dt>Keperluan</dt><dd>${esc(s.keperluan)}</dd>
+      <dt>Ditujukan kepada</dt><dd>${esc(s.tujuan)}</dd><dt>Atas nama</dt><dd>${esc(s.atas_nama || '-')}</dd>
+      <dt>Catatan admin</dt><dd>${esc(s.catatan_admin || '-').replace(/\n/g, '<br>')}</dd></dl>
+      <div class="aksi"><button class="btn" value="buka">Buka kembali permohonan</button></div>`}
+  </form></div>
+  ${log.length ? `<div class="card"><h2>Riwayat</h2><table class="tabel">${log.map((l) => `<tr><td>${esc(l.waktu)}</td><td>${esc(l.pengguna)}</td><td>${esc(l.aksi)}</td><td>${esc(l.detail)}</td></tr>`).join('')}</table></div>` : ''}`;
+
+  saatKirim(document.getElementById('f'), async (d, aksi) => {
+    if (aksi === 'tolak') {
+      if (!d.catatan_admin) throw new Error('Isi alasan penolakan pada kolom catatan admin.');
+      if (!confirm('Tolak permohonan ini?')) return;
+      await api('tolak', { id: s.id, catatan: d.catatan_admin });
+      flash('Permohonan ditolak.');
+    } else if (aksi === 'batalkan') {
+      if (!confirm('Batalkan nomor ini? Nomor akan dikembalikan menjadi cadangan.')) return;
+      await api('batalkan', { id: s.id });
+      flash(`Nomor ${esc(s.nomor_surat)} dibatalkan dan dikembalikan menjadi nomor cadangan.`);
+    } else if (aksi === 'buka') {
+      await api('bukaKembali', { id: s.id });
+      flash('Permohonan dibuka kembali dan berstatus menunggu.');
+    } else {
+      const r = await api('simpanSurat', { id: s.id, data: d, setujui: aksi === 'setujui' });
+      flash(aksi === 'setujui' ? `Permohonan disetujui. Nomor surat: <b>${esc(r.nomor_surat)}</b>` : 'Perubahan disimpan.');
+    }
+    pergi('#surat/' + s.id);
+  });
+}
+
+// ---------------------------------------------------------------- BUAT LANGSUNG
+async function halBuat() {
+  isi.innerHTML = `<h1>Buat Nomor Surat Langsung</h1>
+  <p class="muted">Nomor langsung diterbitkan tanpa melalui permohonan. Untuk tanggal mundur, sistem otomatis memakai nomor cadangan yang masih kosong pada tanggal/bulan tersebut.</p>
+  <div class="card"><form id="f">${formSuratHtml(INFO, { nama_pemohon: SAYA.nama, status_pemohon: 'Tendik' })}
+    <label>Catatan (opsional) <textarea name="catatan_admin" rows="2"></textarea></label>
+    <div class="aksi"><button class="btn btn-utama">Terbitkan Nomor</button></div></form></div>`;
+  saatKirim(document.getElementById('f'), async (d) => {
+    const r = await api('buatLangsung', { data: d });
+    flash(`Nomor surat berhasil dibuat: <b>${esc(r.nomor_surat)}</b>`);
+    pergi('#surat/' + r.id);
+  });
+}
+
+// ---------------------------------------------------------------- BUKU AGENDA
+async function halAgenda(_, q) {
+  const f = { tahun: q.get('tahun') || INFO.hari_ini.slice(0, 4), bulan: q.get('bulan') || '0', prodi: q.get('prodi') || '', jenis_id: q.get('jenis_id') || '0' };
+  const d = await api('agenda', f);
+  const opsi = (list, val) => list.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  isi.innerHTML = `<h1>Buku Agenda Surat Keluar</h1>
+  <form class="card inline-form" id="f">
+    <label>Tahun <select name="tahun">${opsi(d.tahun_ada.map((t) => [t, t]), f.tahun)}</select></label>
+    <label>Bulan <select name="bulan">${opsi([[0, 'Semua']].concat(NAMA_BULAN.slice(1).map((b, i) => [i + 1, b])), f.bulan)}</select></label>
+    <label>Prodi <select name="prodi">${opsi([['', 'Semua']].concat(INFO.prodi.map((p) => [p, p])), f.prodi)}</select></label>
+    <label>Jenis <select name="jenis_id">${opsi([[0, 'Semua']].concat(d.jenis.map((j) => [j.id, j.kode])), f.jenis_id)}</select></label>
+    <button class="btn">Tampilkan</button>
+    <button class="btn" type="button" id="csv">⬇ Unduh CSV (Excel)</button>
+  </form>
+  <div class="card"><p class="muted">${d.rows.length} surat</p>
+  <table class="tabel"><tr><th>Nomor surat</th><th>Tanggal</th><th>Keperluan</th><th>Ditujukan kepada</th><th>Atas nama</th><th>Prodi</th><th>Pemohon</th></tr>
+  ${d.rows.map((r) => `<tr><td><a href="#surat/${r.id}"><b>${esc(r.nomor_surat)}</b></a></td><td>${tglIndo(r.tanggal_surat)}</td><td>${esc(r.keperluan)}</td>
+    <td>${esc(r.tujuan)}</td><td>${esc(r.atas_nama)}</td><td>${esc(r.prodi)}</td><td>${esc(r.nama_pemohon)}</td></tr>`).join('')}</table></div>`;
+  document.getElementById('f').onsubmit = (e) => { e.preventDefault(); pergi('#agenda?' + new URLSearchParams(dataForm(e.target))); };
+  document.getElementById('csv').onclick = () => {
+    const sel = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const baris = [['No. Urut', 'Nomor Surat', 'Tanggal Surat', 'Jenis', 'Keperluan/Perihal', 'Ditujukan Kepada', 'Atas Nama', 'Prodi', 'Pemohon', 'Status Pemohon', 'Sumber', 'Diterbitkan']]
+      .concat(d.rows.map((r) => [r.nomor_urut + (r.sisipan ? '.' + r.sisipan : ''), r.nomor_surat, r.tanggal_surat, r.kode_jenis + ' - ' + r.uraian_jenis,
+        r.keperluan, r.tujuan, r.atas_nama, r.prodi, r.nama_pemohon, r.status_pemohon, r.sumber, r.diproses_at]));
+    const blob = new Blob(['﻿' + baris.map((b) => b.map(sel).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `buku-agenda-surat-keluar-${f.tahun}${Number(f.bulan) ? '-' + f.bulan : ''}.csv` });
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+}
+
+// ---------------------------------------------------------------- PETA NOMOR
+async function halPeta(_, q) {
+  const tahun = Number(q.get('tahun')) || Number(INFO.hari_ini.slice(0, 4));
+  const bulan = Number(q.get('bulan')) || Number(INFO.hari_ini.slice(5, 7));
+  const list = await api('peta', { tahun, bulan });
+  const perHari = {};
+  list.forEach((s) => { (perHari[s.tanggal] = perHari[s.tanggal] || []).push(s); });
+  const pakai = list.filter((s) => s.status === 'terpakai').length;
+  isi.innerHTML = `<h1>Peta Nomor — ${NAMA_BULAN[bulan]} ${tahun}</h1>
+  <form class="card inline-form" id="f">
+    <label>Bulan <select name="bulan">${NAMA_BULAN.slice(1).map((b, i) => `<option value="${i + 1}" ${i + 1 === bulan ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
+    <label>Tahun <input type="number" name="tahun" value="${tahun}" min="2000" max="2100" style="width:7em"></label>
+    <button class="btn">Tampilkan</button>
+    <span class="muted">Terpakai: <b>${pakai}</b> · Cadangan kosong: <b>${list.length - pakai}</b></span>
+  </form>
+  <p class="legenda"><span class="chip chip-terpakai">terpakai</span> <span class="chip chip-cadangan">cadangan (kosong)</span> — Nomor cadangan dipakai otomatis untuk permohonan bertanggal mundur.</p>
+  <div class="card">${list.length ? '' : '<p class="muted">Belum ada nomor pada bulan ini.</p>'}
+  ${Object.keys(perHari).sort().map((t) => `<div class="peta-hari"><div class="peta-tgl">${tglIndo(t)}<br><small class="muted">${hariDari(t)}</small></div>
+    <div class="peta-nomor">${perHari[t].map((s) => s.status === 'terpakai' && s.surat_id
+      ? `<a class="chip chip-terpakai" href="#surat/${s.surat_id}" title="${esc(s.keterangan)}">${esc(s.nomor)}</a>`
+      : `<span class="chip chip-${esc(s.status)}">${esc(s.nomor)}</span>`).join(' ')}</div></div>`).join('')}</div>`;
+  document.getElementById('f').onsubmit = (e) => { e.preventDefault(); pergi('#peta?' + new URLSearchParams(dataForm(e.target))); };
+}
+
+// ---------------------------------------------------------------- JENIS SURAT
+async function halJenis(id) {
+  const list = await api('jenisDaftar');
+  const j = list.find((x) => x.id === Number(id)) || { aktif: 1 };
+  const bidang = [...new Set(list.map((x) => x.bidang))];
+  isi.innerHTML = `<h1>Jenis Surat &amp; Kode</h1>${ambilFlash()}
+  <p class="muted">Kode jenis surat menjadi bagian ke-4 nomor surat, mis. <code>5979/071073/FT/<b>KL</b>/2026</code>. Jenis yang dinonaktifkan tidak muncul di formulir permohonan. Mengubah kode tidak mengubah nomor surat yang sudah terbit.</p>
+  <div class="card"><h2>${j.id ? 'Ubah jenis surat' : 'Tambah jenis surat'}</h2>
+  <form id="f" class="inline-form"><input type="hidden" name="id" value="${j.id || ''}">
+    <label>Kode <input name="kode" required maxlength="20" value="${esc(j.kode)}" style="width:8em" placeholder="mis. AK.IIa"></label>
+    <label>Uraian <input name="uraian" required value="${esc(j.uraian)}" style="min-width:18em"></label>
+    <label>Bidang <input name="bidang" list="daftar-bidang" value="${esc(j.bidang)}"></label>
+    <datalist id="daftar-bidang">${bidang.map((b) => `<option value="${esc(b)}">`).join('')}</datalist>
+    <label>Contoh penggunaan <input name="contoh" value="${esc(j.contoh)}" style="min-width:16em"></label>
+    <label class="cek"><input type="checkbox" name="aktif" ${j.aktif ? 'checked' : ''}> Aktif</label>
+    <button class="btn btn-utama">Simpan</button> ${j.id ? '<a href="#jenis">batal</a>' : ''}
+  </form></div>
+  <div class="card"><table class="tabel"><tr><th>Kode</th><th>Uraian</th><th>Contoh penggunaan</th><th>Bidang</th><th>Status</th><th>Dipakai</th><th></th></tr>
+  ${list.sort((a, b) => b.aktif - a.aktif || a.urutan - b.urutan).map((x) => `<tr><td><b>${esc(x.kode)}</b></td><td>${esc(x.uraian)}</td><td>${esc(x.contoh)}</td><td>${esc(x.bidang)}</td>
+    <td>${x.aktif ? 'Aktif' : '<span class="muted">Nonaktif</span>'}</td><td>${x.dipakai}</td><td><a class="btn btn-kecil" href="#jenis/${x.id}">Ubah</a></td></tr>`).join('')}</table></div>`;
+  saatKirim(document.getElementById('f'), async (d) => {
+    await api('jenisSimpan', { data: Object.assign(d, { aktif: !!d.aktif }) });
+    INFO = null;
+    flash('Jenis surat disimpan.');
+    pergi('#jenis');
+  });
+}
+
+// ---------------------------------------------------------------- PENGGUNA
+async function halPengguna() {
+  const list = await api('penggunaDaftar');
+  isi.innerHTML = `<h1>Pengguna (Admin &amp; Dekan)</h1>${ambilFlash()}
+  <p class="muted">Admin: mengelola semua menu. Dekan: memeriksa, menyetujui, mengubah, menolak permohonan dan membuat nomor langsung.</p>
+  <div class="card"><h2>Tambah pengguna</h2><form id="f" class="inline-form">
+    <label>Username <input name="username" required></label><label>Nama lengkap <input name="nama" required></label>
+    <label>Peran <select name="peran"><option value="admin">Admin</option><option value="dekan">Dekan</option></select></label>
+    <label>Password <input type="password" name="password" required minlength="8"></label>
+    <button class="btn btn-utama">Tambah</button></form></div>
+  <div class="card"><table class="tabel"><tr><th>Username</th><th>Nama</th><th>Peran</th><th>Atur ulang password</th><th></th></tr>
+  ${list.map((p) => `<tr><td>${esc(p.username)}</td><td>${esc(p.nama)}</td><td>${p.peran === 'admin' ? 'Admin' : 'Dekan'}</td>
+    <td><form class="inline-form f-reset" data-id="${p.id}"><input type="password" name="password" placeholder="password baru" minlength="8" required><button class="btn btn-kecil">Simpan</button></form></td>
+    <td>${p.id !== SAYA.id ? `<button class="btn btn-kecil btn-bahaya" data-hapus="${p.id}">Hapus</button>` : ''}</td></tr>`).join('')}</table></div>`;
+  saatKirim(document.getElementById('f'), async (d) => { await api('penggunaTambah', { data: d }); flash('Pengguna ditambahkan.'); pergi('#pengguna'); });
+  document.querySelectorAll('.f-reset').forEach((f) => saatKirim(f, async (d) => {
+    await api('penggunaReset', { id: Number(f.dataset.id), password: d.password }); flash('Password diperbarui.'); pergi('#pengguna');
+  }));
+  document.querySelectorAll('[data-hapus]').forEach((b) => b.onclick = async () => {
+    if (!confirm('Hapus pengguna ini?')) return;
+    try { await sibuk(b, () => api('penggunaHapus', { id: Number(b.dataset.hapus) })); flash('Pengguna dihapus.'); pergi('#pengguna'); }
+    catch (e) { alert(e.message); }
+  });
+}
+
+// ---------------------------------------------------------------- PENGATURAN
+async function halPengaturan() {
+  const p = await api('pengaturanAmbil');
+  isi.innerHTML = `<h1>Pengaturan Penomoran</h1>${ambilFlash()}<form id="f">
+  <div class="card"><h2>Format nomor</h2><div class="grid2">
+    <label>Kode universitas <input name="kode_universitas" value="${esc(p.kode_universitas)}" required></label>
+    <label>Kode fakultas <input name="kode_fakultas" value="${esc(p.kode_fakultas)}" required></label></div>
+    <p class="muted">Hasil: <code>5979/${esc(p.kode_universitas)}/${esc(p.kode_fakultas)}/KL/${p.tahun[0].tahun}</code></p></div>
+  <div class="card"><h2>Nomor cadangan (spare) per hari</h2>
+    <p class="muted">Setiap hari yang sudah lewat otomatis disimpankan sejumlah nomor kosong — baik ada permohonan maupun tidak — untuk melayani permohonan bertanggal mundur. Perubahan berlaku untuk hari-hari yang belum ditutup.</p>
+    <div class="grid2">
+      <label>Cadangan per hari kerja (Senin–Jumat) <input type="number" min="0" max="50" name="cadangan_hari_kerja" value="${esc(p.cadangan_hari_kerja)}"></label>
+      <label>Cadangan per hari Sabtu/Minggu <input type="number" min="0" max="50" name="cadangan_akhir_pekan" value="${esc(p.cadangan_akhir_pekan)}"></label></div>
+    <label class="cek"><input type="checkbox" name="izinkan_sisipan" ${p.izinkan_sisipan ? 'checked' : ''}>
+      Bila cadangan pada tanggal tsb habis, buat nomor sisipan (mis. <code>104.1</code>, <code>104.2</code>) agar urutan tetap sesuai tanggal</label></div>
+  <div class="card"><h2>Awal penomoran per tahun</h2>
+    <p class="muted">Nomor urut dimulai ulang tiap tahun. Bila aplikasi mulai dipakai di tengah tahun, isi tanggal mulai dan nomor awal (lanjutan dari nomor manual terakhir + 1). Setelah nomor pertama tahun tsb terbit, isian ini dikunci.</p>
+    <table class="tabel"><tr><th>Tahun</th><th>Tanggal mulai</th><th>Nomor awal</th><th></th></tr>
+    ${p.tahun.map((t) => `<tr><td><b>${t.tahun}</b></td>
+      <td><input type="date" name="mulai_${t.tahun}" value="${esc(t.mulai)}" ${t.terkunci ? 'disabled' : ''}></td>
+      <td><input type="number" min="1" name="nomor_awal_${t.tahun}" value="${t.nomor_awal}" ${t.terkunci ? 'disabled' : ''}></td>
+      <td>${t.terkunci ? '<span class="muted">terkunci (sudah ada nomor)</span>' : ''}</td></tr>`).join('')}</table></div>
+  <div class="aksi"><button class="btn btn-utama">Simpan Pengaturan</button></div></form>`;
+  saatKirim(document.getElementById('f'), async (d) => {
+    await api('pengaturanSimpan', { data: {
+      kode_universitas: d.kode_universitas, kode_fakultas: d.kode_fakultas,
+      cadangan_hari_kerja: Number(d.cadangan_hari_kerja), cadangan_akhir_pekan: Number(d.cadangan_akhir_pekan),
+      izinkan_sisipan: !!d.izinkan_sisipan,
+      tahun: p.tahun.filter((t) => !t.terkunci).map((t) => ({ tahun: t.tahun, mulai: d['mulai_' + t.tahun], nomor_awal: Number(d['nomor_awal_' + t.tahun]) })),
+    } });
+    INFO = null;
+    flash('Pengaturan disimpan.');
+    pergi('#pengaturan');
+  });
+}
+
+// ---------------------------------------------------------------- AKUN
+async function halAkun() {
+  isi.innerHTML = `<div class="card kecil"><h1>Ganti Password</h1><form id="f">
+    <label>Password lama <input type="password" name="lama" required></label>
+    <label>Password baru <input type="password" name="baru" required minlength="8"></label>
+    <label>Ulangi password baru <input type="password" name="ulang" required minlength="8"></label>
+    <div class="aksi"><button class="btn btn-utama">Simpan</button></div></form></div>`;
+  saatKirim(document.getElementById('f'), async (d) => {
+    if (d.baru !== d.ulang) throw new Error('Konfirmasi password tidak sama.');
+    await api('gantiPassword', { lama: d.lama, baru: d.baru });
+    flash('Password berhasil diganti.');
+    pergi('#dasbor');
+  });
+}
+
+rute();

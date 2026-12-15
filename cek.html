@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cek Status — Penomoran Surat Keluar Fakultas Teknik</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="index.html"><span class="logo">FT</span> <span>Penomoran Surat Keluar Fakultas Teknik</span></a>
+    <nav><a href="index.html">Ajukan Nomor</a><a href="cek.html" class="aktif">Cek Status</a><a href="admin.html">Masuk Admin</a></nav>
+  </div>
+</header>
+<main class="wrap">
+  <h1>Cek Status Permohonan</h1>
+  <div id="baru"></div>
+  <form method="get" class="card inline-form">
+    <label>Kode lacak <input name="kode" id="kode" required maxlength="12" placeholder="mis. K7Q2MZ8A" style="text-transform:uppercase"></label>
+    <button class="btn btn-utama">Cek</button>
+  </form>
+  <div id="hasil"></div>
+</main>
+<footer class="wrap foot">Fakultas Teknik · Sistem Penomoran Surat Keluar</footer>
+<script src="assets/config.js"></script>
+<script src="assets/app.js"></script>
+<script>
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const kode = (q.get('kode') || '').trim().toUpperCase();
+  document.getElementById('kode').value = kode;
+  if (!kode) return;
+  if (q.get('baru')) {
+    document.getElementById('baru').innerHTML = alertHtml(`Permohonan terkirim. Kode lacak Anda: <b class="kode">${esc(kode)}</b><br>Simpan kode ini untuk mengecek status &amp; nomor surat.`, 'sukses');
+  }
+  const hasil = document.getElementById('hasil');
+  hasil.innerHTML = '<div class="memuat">Memuat…</div>';
+  try {
+    const s = await api('cek', { kode });
+    hasil.innerHTML = `<div class="card">
+      <div class="baris-judul"><h2>Permohonan ${esc(s.kode_lacak)}</h2>${labelStatus(s.status)}</div>
+      ${s.status === 'disetujui' ? `<div class="nomor-besar">${esc(s.nomor_surat)}</div>` : ''}
+      ${s.status === 'menunggu' ? '<p class="muted">Permohonan sedang diperiksa oleh admin/dekan.</p>' : ''}
+      ${s.catatan_admin ? alertHtml('<b>Catatan admin:</b> ' + esc(s.catatan_admin).replace(/\n/g, '<br>'), 'info') : ''}
+      <dl class="detail">
+        <dt>Nama pemohon</dt><dd>${esc(s.nama_pemohon)} (${esc(s.status_pemohon)})</dd>
+        <dt>Program studi</dt><dd>${esc(s.prodi)}</dd>
+        <dt>Tanggal surat</dt><dd>${tglIndo(s.tanggal_surat)}</dd>
+        <dt>Jenis surat</dt><dd>${esc(s.kode_jenis + ' — ' + s.uraian_jenis)}</dd>
+        <dt>Keperluan</dt><dd>${esc(s.keperluan)}</dd>
+        <dt>Ditujukan kepada</dt><dd>${esc(s.tujuan)}</dd>
+        ${s.atas_nama ? `<dt>Atas nama</dt><dd>${esc(s.atas_nama)}</dd>` : ''}
+        <dt>Diajukan</dt><dd>${esc(s.dibuat_at)}</dd>
+      </dl></div>`;
+  } catch (e) {
+    hasil.innerHTML = alertHtml(esc(e.message));
+  }
+})();
+</script>
+</body>
+</html>

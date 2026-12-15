@@ -1,70 +1,86 @@
 # Penomoran Surat Keluar Fakultas Teknik
 
 Aplikasi web untuk mencatat dan menerbitkan nomor surat keluar Fakultas Teknik
-(undangan rapat, sertifikat, surat tugas, surat keterangan, dll.).
+(undangan rapat, sertifikat, surat tugas, dll.). Format nomor:
+`nomorUrut/071073/FT/kodeJenis/tahun`, contoh `5979/071073/FT/KL/2026`.
 
-Format nomor: `nomorUrut/071073/FT/jenisSurat/tahun` — contoh `5979/071073/FT/KL/2026`.
+- **Tampilan** (`index.html`, `cek.html`, `admin.html`, `assets/`) → di-hosting gratis di **GitHub Pages (github.io)**.
+- **Data & logika penomoran** (`apps-script/Code.gs`) → berjalan di **Google Apps Script**, data tersimpan di **Google Sheets**.
 
-## Alur
+> Folder `versi-php/` berisi versi alternatif (PHP + SQLite) bila kelak fakultas memakai hosting PHP sendiri.
 
-1. **Pemohon** (mahasiswa/dosen/tendik) membuka halaman utama, mengisi nama, status, prodi
-   (Teknik Informatika / Teknik Industri), tanggal surat, jenis surat, keperluan, tujuan surat,
-   dan *atas nama* (untuk surat tugas). Pemohon mendapat **kode lacak** untuk cek status di `cek.php`.
-2. **Admin/Dekan** memeriksa permohonan: dapat **menyetujui** (nomor langsung terbit),
-   **mengubah** isian lalu menyetujui, atau **menolak** dengan alasan (terlihat oleh pemohon).
-   Sebelum menyetujui, sistem menampilkan pratinjau nomor yang akan didapat.
-3. Admin/Dekan juga dapat **membuat nomor langsung** tanpa permohonan (menu *Buat Nomor*).
-4. Nomor yang salah dapat **dibatalkan**; nomornya kembali menjadi cadangan dan bisa dipakai ulang.
+---
 
-## Aturan penomoran otomatis & nomor cadangan
+## Cara pemasangan (±15 menit, sekali saja)
 
+### Langkah 1 — Siapkan Google Sheet + Apps Script
+1. Masuk ke Google dengan **akun fakultas** (data akan tersimpan di Google Drive akun ini).
+2. Buka <https://sheets.new> untuk membuat Google Sheet baru. Beri nama, mis. **Penomoran Surat FT**.
+3. Di menu Sheet: **Ekstensi → Apps Script**.
+4. Hapus isi `Code.gs` yang ada, lalu **tempel seluruh isi file [`apps-script/Code.gs`](apps-script/Code.gs)** dari repo ini. Klik 💾 **Simpan**.
+5. Di bagian atas editor, pilih fungsi **`pasang`** pada daftar fungsi, lalu klik **▶ Jalankan**.
+   - Muncul permintaan izin → **Tinjau izin** → pilih akun → **Lanjutan** → **Buka (tidak aman)** → **Izinkan**.
+     (Peringatan ini wajar karena skrip dibuat sendiri, bukan dari Google.)
+   - Setelah selesai, Sheet Anda berisi tab: Pengaturan, JenisSurat (42 kode), Surat, SlotNomor, Pengguna, Log.
+
+### Langkah 2 — Terbitkan sebagai Web App
+1. Di editor Apps Script klik **Terapkan → Deployment baru**.
+2. Klik ⚙ di samping "Pilih jenis" → **Aplikasi web**.
+3. Isi:
+   - **Jalankan sebagai:** *Saya*
+   - **Yang memiliki akses:** *Siapa saja* (wajib, agar github.io bisa mengakses)
+4. Klik **Terapkan**, lalu **salin URL Aplikasi web** (berakhiran `/exec`).
+
+### Langkah 3 — Hubungkan github.io dengan Web App
+1. Di repo GitHub, buka file **`assets/config.js`** → klik ✏️ (Edit).
+2. Ganti `TEMPEL_URL_WEB_APP_DI_SINI` dengan URL dari Langkah 2, contoh:
+   ```js
+   window.API_URL = 'https://script.google.com/macros/s/AKfycbx..../exec';
+   ```
+3. **Commit changes**.
+4. Pastikan GitHub Pages aktif: **Settings → Pages → Source: Deploy from a branch**,
+   pilih branch yang berisi file-file ini dan folder **/(root)** → **Save**.
+5. Tunggu 1–2 menit, lalu buka `https://<username>.github.io/<nama-repo>/`.
+
+### Langkah 4 — Pengaturan awal
+1. Buka `.../admin.html` → masuk dengan **admin / admin123** → segera **ganti password** (klik nama Anda di menu atas).
+2. **Pengaturan → Awal penomoran tahun ini**: isi tanggal mulai dan **nomor awal**
+   (nomor surat manual terakhir + 1). Wajib sebelum nomor pertama terbit; setelah itu terkunci.
+3. **Pengguna**: buat akun untuk Dekan.
+4. Bagikan alamat halaman utama ke mahasiswa, dosen, dan tendik.
+
+### Bila `Code.gs` diperbarui di kemudian hari
+Tempel ulang isinya di editor Apps Script → **Simpan** → **Terapkan → Kelola deployment** → ✏️ →
+Versi: **Versi baru** → **Terapkan**. URL tetap sama, `config.js` tidak perlu diubah.
+
+---
+
+## Alur penggunaan
+1. **Pemohon** mengisi formulir (nama, status, prodi, tanggal surat, jenis surat, keperluan, tujuan, atas nama)
+   dan mendapat **kode lacak** untuk cek status & melihat nomor di halaman *Cek Status*.
+2. **Admin/Dekan** memeriksa: **setujui** (nomor langsung terbit), **ubah** lalu setujui, atau **tolak** dengan alasan.
+3. Admin/Dekan dapat **membuat nomor langsung** tanpa permohonan, dan **membatalkan** nomor (nomor kembali jadi cadangan).
+4. **Buku Agenda** dapat diunduh sebagai CSV (Excel). Seluruh data juga dapat dilihat langsung di Google Sheet.
+
+## Aturan penomoran
 - Nomor urut berjalan per tahun dan selalu naik mengikuti tanggal surat.
-- Setiap hari yang sudah lewat **otomatis disimpankan sejumlah nomor cadangan** (default 3 per
-  hari kerja, 0 untuk Sabtu/Minggu — bisa diubah di *Pengaturan*), **baik ada permohonan maupun tidak**.
+- Setiap hari yang sudah lewat otomatis **disimpankan nomor cadangan** (default 3 per hari kerja,
+  0 untuk Sabtu/Minggu), baik hari itu ada permohonan maupun tidak.
 - Surat bertanggal **hari ini** → nomor berikutnya.
-- Surat bertanggal **mundur** (mis. 15 Des meminta surat tugas tanggal 8 Agt) → sistem mencari
-  nomor cadangan yang masih kosong: pada tanggal itu dulu, lalu di bulan yang sama, lalu yang
-  terdekat — selama urutan nomor tetap konsisten dengan tanggal.
-- Jika cadangan sudah habis, dibuat **nomor sisipan** (mis. `5985.1/071073/FT/AK.Vf/2026`, lalu `5985.2`, dst.).
-  Fitur ini dapat dimatikan di *Pengaturan*.
-- Surat bertanggal **yang akan datang** belum bisa diberi nomor; permohonannya tetap tersimpan
-  dan dapat disetujui pada/sesudah tanggal tersebut.
-- Menu **Peta Nomor** memperlihatkan per tanggal nomor yang terpakai dan cadangan yang masih kosong.
+- Surat bertanggal **mundur** → nomor cadangan kosong pada tanggal itu, lalu di bulan yang sama,
+  lalu yang terdekat — selama urutan nomor tetap sesuai tanggal.
+- Cadangan habis → **nomor sisipan** `5985.1`, `5985.2`, dst.
+- Tanggal **yang akan datang** belum dapat diberi nomor (disetujui pada/sesudah tanggal tsb).
+- **Peta Nomor** menampilkan nomor terpakai & cadangan per tanggal.
 
-Logika lengkapnya ada di `src/penomoran.php`.
+## Catatan penting
+- **Jangan mengubah/menghapus baris di tab `SlotNomor` dan `Surat` secara manual** — gunakan aplikasi.
+  Kode jenis surat sebaiknya juga diubah lewat menu *Jenis Surat*.
+- Cadangan data: **File → Buat salinan** pada Google Sheet secara berkala.
+- Respons pertama bisa butuh 2–5 detik (Apps Script "bangun" dulu); berikutnya lebih cepat.
 
-## Menu admin
-
-| Menu | Admin | Dekan |
-|---|---|---|
-| Dasbor, Permohonan (setujui/ubah/tolak/batalkan), Buat Nomor, Buku Agenda (+ unduh CSV/Excel), Peta Nomor | ✔ | ✔ |
-| Jenis Surat (kode), Pengguna, Pengaturan | ✔ | – |
-
-## Instalasi
-
-Kebutuhan: PHP ≥ 8.1 dengan ekstensi `pdo_sqlite` dan `mbstring`. Tidak perlu Composer maupun MySQL.
-
+## Pengujian (untuk pengembang)
 ```bash
-php -S localhost:8000 -t public
-```
-
-Buka `http://localhost:8000` (pemohon) dan `http://localhost:8000/admin/` (admin).
-
-Untuk server (Apache/Nginx): arahkan *document root* ke folder `public/`, dan pastikan folder
-`data/` dapat ditulis oleh web server (database SQLite dibuat otomatis di `data/nomorsurat.sqlite`).
-
-**Login awal:** `admin` / `admin123` — segera ganti melalui menu nama pengguna (Ganti Password).
-
-## Setelah instalasi
-
-1. **Pengaturan → Awal penomoran tahun ini**: isi tanggal mulai dan nomor awal
-   (mis. lanjutan dari nomor manual terakhir + 1). Terkunci setelah nomor pertama terbit.
-   Tahun berikutnya otomatis mulai 1 Januari dari nomor 1.
-2. **Jenis Surat**: sudah berisi 42 kode resmi fakultas (`src/kode_surat.php`); dapat ditambah/diubah/dinonaktifkan dari menu ini.
-3. **Pengguna**: tambahkan akun dekan/admin lain.
-
-## Pengujian
-
-```bash
-php tests/test_penomoran.php
+node tests/test-api.js          # uji logika & API dengan tiruan Google Sheets
+node tests/server-lokal.js 8100 # jalankan aplikasi lengkap secara lokal di http://127.0.0.1:8100
 ```
