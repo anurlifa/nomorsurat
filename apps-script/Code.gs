@@ -152,6 +152,7 @@ function pasang() {
     cadangan_sabtu: '3',
     cadangan_minggu: '0',
     izinkan_sisipan: '1',
+    izinkan_besok: '1',
   };
   awal['mulai_' + hariIni().slice(0, 4)] = hariIni();
   Object.keys(awal).forEach((k) => { if (p[k] === undefined) setPengaturan(k, awal[k]); });
@@ -250,6 +251,7 @@ const AKSI_PUBLIK = {
     kode_universitas: pengaturan('kode_universitas', '071073'),
     kode_fakultas: pengaturan('kode_fakultas', 'FT'),
     hari_ini: hariIni(),
+    batas_tanggal: batasTanggal(),
   }),
   ajukan: (r) => denganKunci(() => {
     const d = validasiSurat(r.data || {}, true);
@@ -533,6 +535,7 @@ const AKSI_SUPERADMIN = {
       cadangan_hari_kerja: p.cadangan_hari_kerja,
       cadangan_sabtu: String(cfgTahun(t).cadSabtu), cadangan_minggu: String(cfgTahun(t).cadMinggu),
       izinkan_sisipan: p.izinkan_sisipan === '1',
+      izinkan_besok: (p.izinkan_besok || '1') === '1',
       tahun: [t, t + 1].map((th) => ({
         tahun: th, mulai: cfgTahun(th).mulai, nomor_awal: cfgTahun(th).nomorAwal,
         terkunci: slot.some((s) => s.tahun === th),
@@ -558,6 +561,7 @@ const AKSI_SUPERADMIN = {
     setPengaturan('cadangan_sabtu', String(cs));
     setPengaturan('cadangan_minggu', String(cm));
     setPengaturan('izinkan_sisipan', d.izinkan_sisipan ? '1' : '0');
+    setPengaturan('izinkan_besok', d.izinkan_besok ? '1' : '0');
     (d.tahun || []).forEach((t) => {
       if (slot.some((s) => s.tahun === Number(t.tahun))) return;
       setPengaturan('mulai_' + t.tahun, t.mulai);
@@ -608,6 +612,7 @@ function cfgTahun(tahun) {
     cadSabtu: Math.max(0, Number(p.cadangan_sabtu !== undefined ? p.cadangan_sabtu : (p.cadangan_hari_kerja || 0))),
     cadMinggu: Math.max(0, Number(p.cadangan_minggu || 0)),
     izinSisipan: (p.izinkan_sisipan || '1') === '1',
+    izinBesok: (p.izinkan_besok || '1') === '1',
   };
 }
 
@@ -618,17 +623,25 @@ function cfgTahun(tahun) {
  */
 function hitungAlokasi(slots, tanggal, hariIniStr, cfg) {
   if (!validTanggal(tanggal)) throw galat('Format tanggal tidak valid.');
-  if (tanggal > hariIniStr) throw galat('Nomor untuk tanggal yang akan datang belum dapat dibuat. Proses pada tanggal tersebut atau sesudahnya.');
+  const batas = cfg.izinBesok ? tambahHari(hariIniStr, 1) : hariIniStr;
+  if (tanggal > batas) {
+    throw galat(cfg.izinBesok ? 'Tanggal surat paling lambat besok (' + batas + ').'
+      : 'Nomor untuk tanggal yang akan datang belum dapat dibuat. Proses pada tanggal tersebut atau sesudahnya.');
+  }
   const tahun = Number(tanggal.slice(0, 4));
   if (tanggal < cfg.mulai) throw galat('Tanggal surat lebih awal dari tanggal mulai penomoran tahun ' + tahun + ' (' + cfg.mulai + ').');
 
+  // Surat bertanggal besok: hari ini "ditutup" lebih awal (cadangannya disisihkan dulu)
+  // sehingga surat hari ini yang datang kemudian tetap mendapat nomor lebih kecil.
+  const efektif = tanggal > hariIniStr ? tanggal : hariIniStr;
   const kerja = slots.map((s) => Object.assign({}, s));
-  const tutup = hitungTutupHari(kerja, tahun, hariIniStr, cfg);
+  const tutup = hitungTutupHari(kerja, tahun, efektif, cfg);
   tutup.baru.forEach((s) => kerja.push(s));
+  const ditutupKini = tutup.ditutup || cfg.ditutup || tambahHari(cfg.mulai, -1);
   const berikut = () => kerja.reduce((m, s) => Math.max(m, s.nomor_urut), cfg.nomorAwal - 1) + 1;
 
   let pilih, cara;
-  if (tanggal === hariIniStr) {
+  if (tanggal === efektif && ditutupKini < tanggal && !kerja.some((s) => s.tanggal > tanggal)) {
     pilih = { tahun: tahun, nomor_urut: berikut(), sisipan: '', tanggal: tanggal, status: 'terpakai', surat_id: '', _baru: true };
     kerja.push(pilih);
     cara = 'baru';
@@ -884,7 +897,7 @@ function validasiSurat(d, publik) {
   if (STATUS_PEMOHON.indexOf(v.status_pemohon) < 0) g.push('Pilih status pemohon.');
   if (PRODI.indexOf(v.prodi) < 0) g.push('Pilih program studi.');
   if (!validTanggal(v.tanggal_surat)) g.push('Tanggal surat tidak valid.');
-  else if (v.tanggal_surat > hariIni()) g.push('Tanggal surat tidak boleh melebihi hari ini (' + hariIni() + ').');
+  else if (v.tanggal_surat > batasTanggal()) g.push('Tanggal surat paling lambat ' + (batasTanggal() > hariIni() ? 'besok' : 'hari ini') + ' (' + batasTanggal() + ').');
   const semuaJenis = new Tabel('JenisSurat').semua();
   if (publik) {
     // Pemohon tidak memilih jenis surat: ditebak dari keperluan, dipastikan admin saat memeriksa.
@@ -919,6 +932,11 @@ function hashPassword(pw, salt) {
     h = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, h + salt, Utilities.Charset.UTF_8));
   }
   return h;
+}
+
+/** Tanggal surat terjauh yang boleh diajukan: besok (bila diizinkan) atau hari ini. */
+function batasTanggal() {
+  return pengaturan('izinkan_besok', '1') === '1' ? tambahHari(hariIni(), 1) : hariIni();
 }
 
 function hariIni() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }

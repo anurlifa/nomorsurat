@@ -60,8 +60,8 @@ function formSuratHtml(info, d = {}, opsi = {}) {
     <label>Status pemohon * <select name="status_pemohon" required><option value="">— pilih —</option>${opt(info.status_pemohon, d.status_pemohon)}</select></label>
     <label>Program studi * <select name="prodi" required><option value="">— pilih —</option>${opt(info.prodi, d.prodi)}</select></label>
     <label>Kontak (No. HP / email) <input name="kontak" maxlength="150" value="${esc(d.kontak)}" placeholder="opsional"></label>
-    <label>Tanggal surat * <input type="date" name="tanggal_surat" required max="${esc(info.hari_ini)}" value="${esc(d.tanggal_surat || info.hari_ini)}">
-      <small>Tanggal yang tertera pada surat. Boleh tanggal yang sudah lewat; tanggal yang akan datang tidak dapat dipilih.</small></label>
+    <label>Tanggal surat * <input type="date" name="tanggal_surat" required max="${esc(info.batas_tanggal || info.hari_ini)}" value="${esc(d.tanggal_surat || info.hari_ini)}">
+      <small>Tanggal yang tertera pada surat. Boleh tanggal yang sudah lewat; paling lambat ${(info.batas_tanggal || info.hari_ini) > info.hari_ini ? '<b>besok</b>' : '<b>hari ini</b>'}.</small></label>
     ${opsi.tanpaJenis ? '' : `<label>Jenis surat * <select name="jenis_id" required><option value="">— pilih —</option>${jenisHtml}</select>
       <small id="saran-jenis">${opsi.saran ? esc(opsi.saran) : 'Kode ini menjadi bagian nomor, mis. …/' + esc(info.kode_fakultas) + '/<b>KL</b>/2026.'}</small></label>`}
   </div>

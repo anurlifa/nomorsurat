@@ -21,7 +21,7 @@ const info = P({ aksi: 'info' });
 cek('42 kode jenis aktif', info.jenis.length, 42);
 const J = Object.fromEntries(info.jenis.map((j) => [j.kode, j.id]));
 
-A('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 0, cadangan_minggu: 0, izinkan_sisipan: true,
+A('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 0, cadangan_minggu: 0, izinkan_sisipan: true, izinkan_besok: true,
   tahun: [{ tahun: 2026, mulai: '2026-08-03', nomor_awal: 100 }, { tahun: 2027, mulai: '2027-01-01', nomor_awal: 1 }] } });
 
 const isi = (tgl, kode = 'KL') => ({ nama_pemohon: 'Uji', status_pemohon: 'Dosen', prodi: 'Teknik Informatika', tanggal_surat: tgl,
@@ -47,7 +47,7 @@ cek('sisipan angka', [buat('2026-08-04'), buat('2026-08-04')].map(no), ['105.1',
 for (let i = 3; i <= 10; i++) buat('2026-08-04');
 cek('sisipan ke-11', no(buat('2026-08-04')), '105.11');
 cek('kode akademik', buat('2026-08-04', 'AK.Vf').split('/').slice(1).join('/'), '071073/FT/AK.Vf/2026');
-cek('tanggal depan ditolak', coba({ aksi: 'buatLangsung', token, data: isi('2026-12-20') }).ok, false);
+cek('tanggal lusa ditolak', coba({ aksi: 'buatLangsung', token, data: isi('2026-12-20') }).ok, false);
 
 // --- urutan nomor konsisten dengan tanggal ---
 const slot = k.spreadsheet.getSheetByName('SlotNomor')._data().slice(1)
@@ -109,8 +109,9 @@ A('jenisSimpan', { data: Object.assign({}, jUD, { kata_kunci: jUD.kata_kunci + '
 cek('kata kunci baru dari admin langsung dipakai', A('tebakJenis', { keperluan: 'ST perjalanan dinas ke Surabaya' }).kode, 'KU');
 
 // --- tanggal yang akan datang ditolak sejak pengajuan ---
-const depan = coba({ aksi: 'ajukan', data: isi('2026-12-16') });
-cek('ajukan tanggal besok ditolak', [depan.ok, /melebihi hari ini/.test(depan.galat)], [false, true]);
+const depan = coba({ aksi: 'ajukan', data: isi('2026-12-17') });
+cek('ajukan tanggal lusa ditolak', [depan.ok, /paling lambat besok/.test(depan.galat)], [false, true]);
+cek('ajukan tanggal besok diterima', coba({ aksi: 'ajukan', data: isi('2026-12-16') }).ok, true);
 
 // --- tujuan opsional ---
 const kodeTanpaTujuan = P({ aksi: 'ajukan', data: Object.assign(isi('2026-12-15'), { tujuan: '' }) }).kode_lacak;
@@ -133,7 +134,7 @@ cek('dekan bisa dasbor', coba({ aksi: 'dasbor', token: tDekan }).ok, true);
 cek('isian rumus tidak dieksekusi', (P({ aksi: 'ajukan', data: Object.assign(isi('2026-12-15'), { keperluan: '=HYPERLINK("x")' }) }), A('daftarSurat', { status: 'menunggu', q: 'HYPERLINK' })[0].keperluan), '=HYPERLINK("x")');
 
 // --- cadangan Sabtu & Minggu terpisah ---
-A('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 2, cadangan_minggu: 0, izinkan_sisipan: true, tahun: [] } });
+A('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 2, cadangan_minggu: 0, izinkan_sisipan: true, izinkan_besok: true, tahun: [] } });
 cek('pengaturan tersimpan', [A('pengaturanAmbil').cadangan_sabtu, A('pengaturanAmbil').cadangan_minggu], ['2', '0']);
 hari('2026-12-21'); // Senin: tutup 15 (sudah ada nomor), 16–18 Sel–Jum, 19 Sab, 20 Min
 const peta = A('peta', { tahun: 2026, bulan: 12 });
@@ -159,6 +160,37 @@ cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
   cek('sheet lama belum punya kata kunci', sh._data()[0].length, 7);
   const r = lama.panggil({ aksi: 'ajukan', data: Object.assign(isi('2026-12-15'), { keperluan: 'Undangan rapat dosen' }) });
   cek('migrasi otomatis: kolom & kata kunci terisi', [r.ok, sh._data()[0][7], sh._data().find((x) => x[1] === 'UD')[7]], [true, 'kata_kunci', 'undangan*3, mengundang*3, undangan rapat, rapat, pertemuan']);
+}
+
+// --- surat untuk besok ---
+{
+  const kb = buatKonteks({ sekarang: '2026-12-15' }); kb.api.pasang();
+  const Pb = (b) => { const r = kb.panggil(b); if (!r.ok) throw new Error(r.galat); return r.data; };
+  const tb = Pb({ aksi: 'login', username: 'admin', password: 'admin123' }).token;
+  const Ab = (aksi, x = {}) => Pb(Object.assign({ aksi, token: tb }, x));
+  Ab('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 3, cadangan_minggu: 0, izinkan_sisipan: true, izinkan_besok: true,
+    tahun: [{ tahun: 2026, mulai: '2026-12-14', nomor_awal: 100 }, { tahun: 2027, mulai: '2027-01-01', nomor_awal: 1 }] } });
+  const bb = (tgl) => Ab('buatLangsung', { data: isi(tgl) }).nomor_surat.split('/')[0];
+  cek('besok: info batas tanggal', Pb({ aksi: 'info' }).batas_tanggal, '2026-12-16');
+  cek('hari ini (14 Des dicadangkan 100–102)', bb('2026-12-15'), '103');
+  cek('besok → hari ini ditutup dulu (104–106), besok 107', bb('2026-12-16'), '107');
+  cek('hari ini lagi → cadangan hari ini', bb('2026-12-15'), '104');
+  cek('besok lagi → nomor berikutnya', bb('2026-12-16'), '108');
+  cek('hari ini lagi 2x', [bb('2026-12-15'), bb('2026-12-15')], ['105', '106']);
+  cek('cadangan hari ini habis → cadangan kemarin yang masih urut', bb('2026-12-15'), '100');
+  cek('lalu 101, 102, kemudian sisipan', [bb('2026-12-15'), bb('2026-12-15'), bb('2026-12-15')], ['101', '102', '106.1']);
+  cek('lusa ditolak', kb.panggil({ aksi: 'buatLangsung', token: tb, data: isi('2026-12-17') }).ok, false);
+  kb.jam.sekarang = '2026-12-16';
+  cek('esoknya: lanjut nomor berikutnya', bb('2026-12-16'), '109');
+  kb.jam.sekarang = '2026-12-18';
+  cek('dua hari kemudian (16–17 dicadangkan 110–115)', bb('2026-12-18'), '116');
+  const sl = kb.spreadsheet.getSheetByName('SlotNomor')._data().slice(1)
+    .map((r) => ({ no: Number(r[2]), sis: Number(r[3] || 0), tgl: r[4], st: r[5] })).filter((x) => x.st === 'terpakai')
+    .sort((a, b) => a.no - b.no || a.sis - b.sis);
+  cek('besok: urutan nomor tetap sesuai tanggal', sl.every((x, i) => i === 0 || sl[i - 1].tgl <= x.tgl), true);
+  Ab('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 3, cadangan_minggu: 0, izinkan_sisipan: true, izinkan_besok: false, tahun: [] } });
+  cek('pengaturan besok dimatikan → besok ditolak', kb.panggil({ aksi: 'buatLangsung', token: tb, data: isi('2026-12-19') }).ok, false);
+  cek('pengaturan besok dimatikan → batas hari ini', Pb({ aksi: 'info' }).batas_tanggal, '2026-12-18');
 }
 
 console.log(gagal ? `\n${gagal} pengujian GAGAL` : '\nSemua pengujian lulus');
