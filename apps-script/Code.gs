@@ -884,6 +884,7 @@ function validasiSurat(d, publik) {
   if (STATUS_PEMOHON.indexOf(v.status_pemohon) < 0) g.push('Pilih status pemohon.');
   if (PRODI.indexOf(v.prodi) < 0) g.push('Pilih program studi.');
   if (!validTanggal(v.tanggal_surat)) g.push('Tanggal surat tidak valid.');
+  else if (v.tanggal_surat > hariIni()) g.push('Tanggal surat tidak boleh melebihi hari ini (' + hariIni() + ').');
   const semuaJenis = new Tabel('JenisSurat').semua();
   if (publik) {
     // Pemohon tidak memilih jenis surat: ditebak dari keperluan, dipastikan admin saat memeriksa.

@@ -108,6 +108,10 @@ const jUD = jenisSheet.find((j) => j.kode === 'KU');
 A('jenisSimpan', { data: Object.assign({}, jUD, { kata_kunci: jUD.kata_kunci + ', perjalanan dinas*2' }) });
 cek('kata kunci baru dari admin langsung dipakai', A('tebakJenis', { keperluan: 'ST perjalanan dinas ke Surabaya' }).kode, 'KU');
 
+// --- tanggal yang akan datang ditolak sejak pengajuan ---
+const depan = coba({ aksi: 'ajukan', data: isi('2026-12-16') });
+cek('ajukan tanggal besok ditolak', [depan.ok, /melebihi hari ini/.test(depan.galat)], [false, true]);
+
 // --- tujuan opsional ---
 const kodeTanpaTujuan = P({ aksi: 'ajukan', data: Object.assign(isi('2026-12-15'), { tujuan: '' }) }).kode_lacak;
 cek('tujuan boleh kosong', P({ aksi: 'cek', kode: kodeTanpaTujuan }).tujuan, '');
