@@ -67,7 +67,7 @@ function formSuratHtml(info, d = {}, opsi = {}) {
   </div>
   <label>Keperluan / perihal surat * <textarea name="keperluan" required rows="2" maxlength="500" placeholder="mis. Undangan rapat koordinasi kurikulum">${esc(d.keperluan)}</textarea></label>
   <div class="grid2">
-    <label>Ditujukan kepada / untuk * <input name="tujuan" required maxlength="300" value="${esc(d.tujuan)}" placeholder="mis. Seluruh dosen Teknik Industri"></label>
+    <label>Ditujukan kepada / untuk <input name="tujuan" maxlength="300" value="${esc(d.tujuan)}" placeholder="opsional, mis. Seluruh dosen Teknik Industri"></label>
     <label>Atas nama (khusus surat tugas) <input name="atas_nama" maxlength="300" value="${esc(d.atas_nama)}" placeholder="nama yang ditugaskan"></label>
   </div>`;
 }

@@ -781,7 +781,6 @@ function validasiSurat(d, publik) {
   const j = new Tabel('JenisSurat').semua().find((x) => x.id === v.jenis_id);
   if (!j || (publik && j.aktif !== 1)) g.push('Pilih jenis surat.');
   if (!v.keperluan) g.push('Keperluan / perihal surat wajib diisi.');
-  if (!v.tujuan) g.push('Tujuan surat (ditujukan kepada) wajib diisi.');
   Object.keys(v).forEach((k) => { if (String(v[k]).length > 500) g.push('Isian "' + k + '" terlalu panjang.'); });
   if (g.length) throw galat(g.join(' '));
   return v;

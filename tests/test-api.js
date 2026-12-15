@@ -73,9 +73,14 @@ A('batalkan', { id: sid });
 cek('batalkan', P({ aksi: 'cek', kode }).status, 'dibatalkan');
 cek('nomor dibatalkan dipakai ulang', no(buat('2026-08-07')), '112');
 
+// --- tujuan opsional ---
+const kodeTanpaTujuan = P({ aksi: 'ajukan', data: Object.assign(isi('2026-12-15'), { tujuan: '' }) }).kode_lacak;
+cek('tujuan boleh kosong', P({ aksi: 'cek', kode: kodeTanpaTujuan }).tujuan, '');
+cek('keperluan tetap wajib', coba({ aksi: 'ajukan', data: Object.assign(isi('2026-12-15'), { keperluan: '' }) }).ok, false);
+
 // --- tolak ---
 const kode2 = P({ aksi: 'ajukan', data: isi('2026-12-15') }).kode_lacak;
-const sid2 = A('dasbor').menunggu[0].id;
+const sid2 = A('dasbor').menunggu.find((x) => x.kode_lacak === kode2).id;
 A('tolak', { id: sid2, catatan: 'Ajukan ke BAAK' });
 cek('ditolak + catatan', [P({ aksi: 'cek', kode: kode2 }).status, P({ aksi: 'cek', kode: kode2 }).catatan_admin], ['ditolak', 'Ajukan ke BAAK']);
 
@@ -86,7 +91,7 @@ A('penggunaTambah', { data: { username: 'dekan', nama: 'Dekan FT', peran: 'dekan
 const tDekan = P({ aksi: 'login', username: 'dekan', password: 'rahasia123' }).token;
 cek('dekan tidak bisa buka pengaturan', coba({ aksi: 'pengaturanAmbil', token: tDekan }).ok, false);
 cek('dekan bisa dasbor', coba({ aksi: 'dasbor', token: tDekan }).ok, true);
-cek('isian rumus tidak dieksekusi', (P({ aksi: 'ajukan', data: Object.assign(isi('2026-12-15'), { keperluan: '=HYPERLINK("x")' }) }), A('daftarSurat', { status: 'menunggu' })[0].keperluan), '=HYPERLINK("x")');
+cek('isian rumus tidak dieksekusi', (P({ aksi: 'ajukan', data: Object.assign(isi('2026-12-15'), { keperluan: '=HYPERLINK("x")' }) }), A('daftarSurat', { status: 'menunggu', q: 'HYPERLINK' })[0].keperluan), '=HYPERLINK("x")');
 
 // --- cadangan Sabtu & Minggu terpisah ---
 A('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 2, cadangan_minggu: 0, izinkan_sisipan: true, tahun: [] } });

@@ -132,7 +132,6 @@ function ambil_isian_surat(bool $denganKontak = true): array
     $st->execute([$d['jenis_id']]);
     if (!$st->fetchColumn()) $g[] = 'Pilih jenis surat.';
     if ($d['keperluan'] === '') $g[] = 'Keperluan / perihal surat wajib diisi.';
-    if ($d['tujuan'] === '') $g[] = 'Tujuan surat (ditujukan kepada) wajib diisi.';
     foreach ($d as $k => $v) {
         if (is_string($v) && mb_strlen($v) > 500) $g[] = 'Isian terlalu panjang.';
     }
@@ -241,8 +240,8 @@ function form_isian_surat(array $d, bool $publik = true): void
       <textarea name="keperluan" required rows="2" maxlength="500" placeholder="mis. Undangan rapat koordinasi kurikulum"><?= e($d['keperluan'] ?? '') ?></textarea>
     </label>
     <div class="grid2">
-      <label>Ditujukan kepada / untuk *
-        <input name="tujuan" required maxlength="300" value="<?= e($d['tujuan'] ?? '') ?>" placeholder="mis. Seluruh dosen Teknik Industri">
+      <label>Ditujukan kepada / untuk
+        <input name="tujuan" maxlength="300" value="<?= e($d['tujuan'] ?? '') ?>" placeholder="opsional, mis. Seluruh dosen Teknik Industri">
       </label>
       <label>Atas nama (khusus surat tugas)
         <input name="atas_nama" maxlength="300" value="<?= e($d['atas_nama'] ?? '') ?>" placeholder="nama yang ditugaskan">
