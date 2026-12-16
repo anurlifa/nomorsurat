@@ -51,6 +51,19 @@ label.cek{display:flex;align-items:center;gap:8px;font-weight:400}label.cek inpu
 .peta-hari{display:flex;gap:16px;padding:10px 0;border-bottom:1px solid var(--garis)}
 .peta-tgl{width:150px;flex-shrink:0;font-weight:500}
 .peta-nomor{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
+.peta-isi{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.peta-baris{display:flex;gap:10px;align-items:flex-start}
+.peta-baris>.chip{min-width:4.5em;text-align:center;flex-shrink:0;white-space:nowrap}
+.peta-ket{min-width:0;overflow-wrap:anywhere}
+.peta-ket small{display:block;margin-top:2px}
+.tabel-urut .pegangan{cursor:grab;color:var(--redup);font-size:1.2rem;user-select:none;width:1.5em;text-align:center}
+.tabel-urut tr.diseret{opacity:.4;background:#eef2ff}
+.tabel-urut tr.nonaktif td{color:var(--redup)}
+.tabel-urut .no-urut{color:var(--redup);width:2.5em}
+.tabel-urut .btn-kecil[data-geser]{padding:2px 7px;margin-right:2px}
+.nowrap{white-space:nowrap}
+.aksi-urutan{position:sticky;top:0;z-index:5;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 12px;margin-bottom:10px;display:flex;gap:10px;align-items:center}
+.aksi-urutan[hidden]{display:none}
 .chip{display:inline-block;padding:3px 10px;border-radius:6px;font-family:ui-monospace,Consolas,monospace;font-size:.85rem;text-decoration:none}
 .chip-terpakai{background:var(--utama);color:#fff}.chip-cadangan{background:#fff;border:1px dashed #94a3b8;color:var(--redup)}
 .legenda{font-size:.9rem;color:var(--redup)}

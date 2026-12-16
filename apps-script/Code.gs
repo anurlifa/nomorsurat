@@ -437,7 +437,7 @@ const AKSI_ADMIN = {
     const bulan = Number(r.bulan) || Number(hariIni().slice(5, 7));
     if (tahun <= Number(hariIni().slice(0, 4))) denganKunci(() => tutupHariTahun(tahun));
     const surat = {};
-    new Tabel('Surat').semua().forEach((s) => { surat[s.id] = s; });
+    suratLengkap().forEach((s) => { surat[s.id] = s; });
     const awalan = tahun + '-' + ('0' + bulan).slice(-2);
     return new Tabel('SlotNomor').semua()
       .filter((s) => s.tahun === tahun && s.tanggal.slice(0, 7) === awalan)
@@ -445,6 +445,10 @@ const AKSI_ADMIN = {
       .map((s) => ({
         nomor: s.nomor_urut + (s.sisipan ? '.' + s.sisipan : ''), tanggal: s.tanggal, status: s.status,
         surat_id: s.surat_id, keterangan: s.surat_id && surat[s.surat_id] ? surat[s.surat_id].nomor_surat + ' — ' + surat[s.surat_id].keperluan : '',
+        surat: s.surat_id && surat[s.surat_id] ? (function (x) {
+          return { nomor_surat: x.nomor_surat, kode_jenis: x.kode_jenis, uraian_jenis: x.uraian_jenis, keperluan: x.keperluan,
+            tujuan: x.tujuan, atas_nama: x.atas_nama, nama_pemohon: x.nama_pemohon, prodi: x.prodi, sumber: x.sumber };
+        })(surat[s.surat_id]) : null,
       }));
   },
 
@@ -489,6 +493,21 @@ const AKSI_SUPERADMIN = {
       J.tambah(Object.assign(isi, { urutan: semua.reduce((m, x) => Math.max(m, x.urutan), 0) + 1 }));
     }
     catatLog(u, null, 'jenis_surat', kode + ' - ' + uraian);
+    return true;
+  }),
+
+  jenisUrutkan: (r, u) => denganKunci(() => {
+    const ids = (r.ids || []).map(Number);
+    const J = new Tabel('JenisSurat');
+    const semua = J.semua();
+    if (ids.length !== semua.length || ids.some((id) => !semua.some((j) => j.id === id)) || new Set(ids).size !== ids.length) {
+      throw galat('Daftar urutan tidak lengkap. Muat ulang halaman lalu coba lagi.');
+    }
+    ids.forEach((id, i) => { semua.find((x) => x.id === id).urutan = i + 1; });
+    // Tulis kolom urutan sekaligus (satu panggilan) agar cepat.
+    const kol = J.kolom.indexOf('urutan') + 1;
+    J.sh.getRange(2, kol, semua.length, 1).setValues(semua.map((j) => [tulisSel(j.urutan)]));
+    catatLog(u, null, 'urutan_jenis', semua.length + ' jenis');
     return true;
   }),
 
@@ -554,17 +573,25 @@ const AKSI_SUPERADMIN = {
     const ch = Number(d.cadangan_hari_kerja), cs = Number(d.cadangan_sabtu), cm = Number(d.cadangan_minggu);
     if (![ch, cs, cm].every((x) => x >= 0 && x <= 50 && x % 1 === 0)) g.push('Jumlah cadangan harus bilangan bulat 0–50.');
     const slot = new Tabel('SlotNomor').semua();
-    const turunkan = []; // tahun yang sudah berjalan & nomor awalnya diturunkan
+    const turunkan = []; // tahun yang sudah berjalan: nomor awal diturunkan / tanggal mulai dimajukan
     (d.tahun || []).forEach((t) => {
       const ada = slot.filter((s) => s.tahun === Number(t.tahun));
       if (ada.length) {
-        const baru = Number(t.nomor_awal), lama = cfgTahun(Number(t.tahun)).nomorAwal;
-        if (t.nomor_awal === undefined || t.nomor_awal === '' || baru === lama) return;
+        const cfg = cfgTahun(Number(t.tahun));
+        const baru = Number(t.nomor_awal), lama = cfg.nomorAwal;
+        const mulaiBaru = validTanggal(t.mulai) ? t.mulai : cfg.mulai;
+        const ubahNomor = !(t.nomor_awal === undefined || t.nomor_awal === '' || baru === lama);
+        const ubahMulai = mulaiBaru !== cfg.mulai;
+        if (!ubahNomor && !ubahMulai) return;
         const terkecil = ada.reduce((m, s) => Math.min(m, s.nomor_urut), Infinity);
-        if (!(baru >= 1 && baru % 1 === 0)) g.push('Nomor awal tahun ' + t.tahun + ' harus bilangan bulat minimal 1.');
-        else if (baru >= terkecil) g.push('Nomor awal tahun ' + t.tahun + ' hanya dapat diubah menjadi lebih kecil dari nomor terkecil yang sudah ada (' + terkecil + ').');
-        else if (terkecil - baru > 5000) g.push('Selisih nomor awal tahun ' + t.tahun + ' terlalu besar (maksimal 5000 nomor).');
-        else turunkan.push({ tahun: Number(t.tahun), dari: baru, sampai: terkecil - 1 });
+        const label = ' tahun ' + t.tahun;
+        if (ubahMulai && mulaiBaru.slice(0, 4) !== String(t.tahun)) g.push('Tanggal mulai' + label + ' harus berada di tahun ' + t.tahun + '.');
+        else if (ubahMulai && mulaiBaru > cfg.mulai) g.push('Tanggal mulai' + label + ' hanya dapat diubah menjadi lebih awal dari ' + tglPanjang(cfg.mulai) + ', karena sudah ada nomor yang terbit.');
+        else if (ubahMulai && !ubahNomor) g.push('Untuk memajukan tanggal mulai' + label + ', turunkan juga nomor awalnya agar tersedia nomor bagi tanggal-tanggal yang ditambahkan.');
+        else if (!(baru >= 1 && baru % 1 === 0)) g.push('Nomor awal' + label + ' harus bilangan bulat minimal 1.');
+        else if (baru >= terkecil) g.push('Nomor awal' + label + ' hanya dapat diubah menjadi lebih kecil dari nomor terkecil yang sudah ada (' + terkecil + ').');
+        else if (terkecil - baru > 5000) g.push('Selisih nomor awal' + label + ' terlalu besar (maksimal 5000 nomor).');
+        else turunkan.push({ tahun: Number(t.tahun), dari: baru, sampai: terkecil - 1, mulaiLama: cfg.mulai, mulaiBaru: mulaiBaru, cfg: cfg });
         return;
       }
       if (!validTanggal(t.mulai) || t.mulai.slice(0, 4) !== String(t.tahun)) g.push('Tanggal mulai tahun ' + t.tahun + ' harus berada di tahun ' + t.tahun + '.');
@@ -578,14 +605,21 @@ const AKSI_SUPERADMIN = {
     setPengaturan('cadangan_minggu', String(cm));
     setPengaturan('izinkan_sisipan', d.izinkan_sisipan ? '1' : '0');
     setPengaturan('izinkan_besok', d.izinkan_besok ? '1' : '0');
-    // Nomor di sela (nomor awal baru s.d. nomor terkecil - 1) menjadi cadangan pada tanggal mulai.
+    // Nomor di sela (nomor awal baru s.d. nomor terkecil - 1) menjadi cadangan: dibagi dulu ke
+    // tanggal-tanggal yang ditambahkan (sesuai jatah cadangan harian), sisanya pada tanggal mulai lama.
     turunkan.forEach((x) => {
-      const mulai = cfgTahun(x.tahun).mulai;
       const baris = [];
-      for (let n = x.dari; n <= x.sampai; n++) baris.push({ tahun: x.tahun, nomor_urut: n, sisipan: '', tanggal: mulai, status: 'cadangan', surat_id: '' });
+      let n = x.dari;
+      for (let tg = x.mulaiBaru; tg < x.mulaiLama && n <= x.sampai; tg = tambahHari(tg, 1)) {
+        for (let k = 0; k < jumlahCadangan(tg, x.cfg) && n <= x.sampai; k++, n++) {
+          baris.push({ tahun: x.tahun, nomor_urut: n, sisipan: '', tanggal: tg, status: 'cadangan', surat_id: '' });
+        }
+      }
+      for (; n <= x.sampai; n++) baris.push({ tahun: x.tahun, nomor_urut: n, sisipan: '', tanggal: x.mulaiLama, status: 'cadangan', surat_id: '' });
       new Tabel('SlotNomor').tambahBanyak(baris);
       setPengaturan('nomor_awal_' + x.tahun, String(x.dari));
-      catatLog(u, null, 'ubah_nomor_awal', x.tahun + ': ' + x.dari + ' (cadangan ' + x.dari + '–' + x.sampai + ' pada ' + mulai + ')');
+      if (x.mulaiBaru !== x.mulaiLama) setPengaturan('mulai_' + x.tahun, x.mulaiBaru);
+      catatLog(u, null, 'ubah_nomor_awal', x.tahun + ': nomor awal ' + x.dari + ', mulai ' + x.mulaiBaru + ' (cadangan ' + x.dari + '–' + x.sampai + ')');
     });
     (d.tahun || []).forEach((t) => {
       if (slot.some((s) => s.tahun === Number(t.tahun))) return;
@@ -990,6 +1024,8 @@ function validTanggal(s) {
   const d = new Date(s + 'T00:00:00Z');
   return !isNaN(d) && d.toISOString().slice(0, 10) === s;
 }
+const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+function tglPanjang(s) { return Number(s.slice(8, 10)) + ' ' + NAMA_BULAN[Number(s.slice(5, 7)) - 1] + ' ' + s.slice(0, 4); }
 function tambahHari(s, n) {
   const d = new Date(s + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);

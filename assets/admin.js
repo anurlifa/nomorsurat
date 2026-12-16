@@ -277,10 +277,37 @@ async function halPeta(_, q) {
   <p class="legenda"><span class="chip chip-terpakai">terpakai</span> <span class="chip chip-cadangan">cadangan (kosong)</span> — Nomor cadangan dipakai otomatis untuk permohonan bertanggal mundur.</p>
   <div class="card">${list.length ? '' : '<p class="muted">Belum ada nomor pada bulan ini.</p>'}
   ${Object.keys(perHari).sort().map((t) => `<div class="peta-hari"><div class="peta-tgl">${tglIndo(t)}<br><small class="muted">${hariDari(t)}</small></div>
-    <div class="peta-nomor">${perHari[t].map((s) => s.status === 'terpakai' && s.surat_id
-      ? `<a class="chip chip-terpakai" href="#surat/${s.surat_id}" title="${esc(s.keterangan)}">${esc(s.nomor)}</a>`
-      : `<span class="chip chip-${esc(s.status)}">${esc(s.nomor)}</span>`).join(' ')}</div></div>`).join('')}</div>`;
+    <div class="peta-isi">${kelompokPeta(perHari[t]).map(barisPeta).join('')}</div></div>`).join('')}</div>`;
   document.getElementById('f').onsubmit = (e) => { e.preventDefault(); pergi('#peta?' + new URLSearchParams(dataForm(e.target))); };
+}
+
+/** Gabungkan nomor cadangan yang berurutan menjadi satu baris (mis. 5942–5981). */
+function kelompokPeta(list) {
+  const hasil = [];
+  list.forEach((s) => {
+    const akhir = hasil[hasil.length - 1];
+    if (s.status !== 'terpakai' && akhir && akhir.grup) { akhir.sampai = s.nomor; akhir.jumlah++; return; }
+    hasil.push(s.status !== 'terpakai' ? Object.assign({}, s, { grup: true, sampai: s.nomor, jumlah: 1 }) : s);
+  });
+  return hasil;
+}
+
+/** Satu nomor (atau sekelompok nomor cadangan) pada Peta Nomor beserta keterangannya. */
+function barisPeta(s) {
+  const x = s.surat;
+  if (s.status === 'terpakai' && !x) { // server versi lama: hanya ada keterangan singkat
+    return `<div class="peta-baris"><a class="chip chip-terpakai" href="#surat/${s.surat_id}">${esc(s.nomor)}</a><div class="peta-ket">${esc(s.keterangan)}</div></div>`;
+  }
+  if (s.grup) {
+    const label = s.jumlah > 1 ? `${s.nomor}–${s.sampai}` : s.nomor;
+    return `<div class="peta-baris"><span class="chip chip-cadangan">${esc(label)}</span><span class="muted">Cadangan — belum dipakai${s.jumlah > 1 ? ` (${s.jumlah} nomor)` : ''}</span></div>`;
+  }
+  const untuk = [x.tujuan && 'Kepada: ' + x.tujuan, x.atas_nama && 'a.n. ' + x.atas_nama].filter(Boolean).map(esc).join(' · ');
+  const oleh = [x.nama_pemohon, x.prodi].filter(Boolean).map(esc).join(' · ');
+  return `<div class="peta-baris"><a class="chip chip-terpakai" href="#surat/${s.surat_id}">${esc(s.nomor)}</a>
+    <div class="peta-ket"><a href="#surat/${s.surat_id}"><b>${esc(x.nomor_surat)}</b></a>${x.kode_jenis ? ` <span class="muted" title="${esc(x.uraian_jenis)}">(${esc(x.kode_jenis)} — ${esc(x.uraian_jenis)})</span>` : ''}
+      <div>${esc(x.keperluan)}</div>
+      ${untuk || oleh ? `<small class="muted">${[untuk, oleh && 'Pemohon: ' + oleh].filter(Boolean).join(' · ')}</small>` : ''}</div></div>`;
 }
 
 // ---------------------------------------------------------------- JENIS SURAT
@@ -303,15 +330,74 @@ async function halJenis(id) {
     <label class="cek"><input type="checkbox" name="aktif" ${j.aktif ? 'checked' : ''}> Aktif</label>
     <button class="btn btn-utama">Simpan</button> ${j.id ? '<a href="#jenis">batal</a>' : ''}
   </form></div>
-  <div class="card"><table class="tabel"><tr><th>Kode</th><th>Uraian</th><th>Contoh penggunaan</th><th>Kata kunci</th><th>Bidang</th><th>Status</th><th>Dipakai</th><th></th></tr>
-  ${list.sort((a, b) => b.aktif - a.aktif || a.urutan - b.urutan).map((x) => `<tr><td><b>${esc(x.kode)}</b></td><td>${esc(x.uraian)}</td><td>${esc(x.contoh)}</td><td><small class="muted">${esc(rangkum(x.kata_kunci, 80))}</small></td><td>${esc(x.bidang)}</td>
-    <td>${x.aktif ? 'Aktif' : '<span class="muted">Nonaktif</span>'}</td><td>${x.dipakai}</td><td><a class="btn btn-kecil" href="#jenis/${x.id}">Ubah</a></td></tr>`).join('')}</table></div>`;
+  <div class="card"><h2>Urutan jenis surat</h2>
+  <p class="muted">Seret baris lewat pegangan <b>⠿</b> (atau pakai tombol ▲▼) untuk mengatur urutan. Urutan ini dipakai pada pilihan jenis surat di formulir admin;
+  jenis dengan bidang yang sama sebaiknya diletakkan berdekatan agar tergabung dalam satu kelompok.</p>
+  <div class="aksi-urutan" id="aksi-urutan" hidden><span>Urutan berubah.</span> <button class="btn btn-utama btn-kecil" id="simpan-urutan">Simpan Urutan</button> <a href="#jenis" id="batal-urutan">batal</a></div>
+  <table class="tabel tabel-urut"><thead><tr><th></th><th>No</th><th>Kode</th><th>Uraian</th><th>Contoh penggunaan</th><th>Kata kunci</th><th>Bidang</th><th>Status</th><th>Dipakai</th><th></th></tr></thead>
+  <tbody id="daftar-jenis">${list.sort((a, b) => a.urutan - b.urutan).map((x) => `<tr data-id="${x.id}" class="${x.aktif ? '' : 'nonaktif'}">
+    <td class="pegangan" draggable="true" title="Seret untuk memindahkan">⠿</td><td class="no-urut"></td><td><b>${esc(x.kode)}</b></td><td>${esc(x.uraian)}</td><td>${esc(x.contoh)}</td><td><small class="muted">${esc(rangkum(x.kata_kunci, 80))}</small></td><td>${esc(x.bidang)}</td>
+    <td>${x.aktif ? 'Aktif' : '<span class="muted">Nonaktif</span>'}</td><td>${x.dipakai}</td>
+    <td class="nowrap"><button type="button" class="btn btn-kecil" data-geser="-1" title="Naik" aria-label="Naikkan ${esc(x.kode)}">▲</button><button type="button" class="btn btn-kecil" data-geser="1" title="Turun" aria-label="Turunkan ${esc(x.kode)}">▼</button>
+    <a class="btn btn-kecil" href="#jenis/${x.id}">Ubah</a></td></tr>`).join('')}</tbody></table></div>`;
+  pasangUrutJenis(list);
   saatKirim(document.getElementById('f'), async (d) => {
     await api('jenisSimpan', { data: Object.assign(d, { aktif: !!d.aktif }) });
     INFO = null;
     flash('Jenis surat disimpan.');
     pergi('#jenis');
   });
+}
+
+/** Seret-lepas (drag & drop) + tombol naik/turun untuk mengatur urutan jenis surat. */
+function pasangUrutJenis(list) {
+  const tbody = document.getElementById('daftar-jenis');
+  const kotak = document.getElementById('aksi-urutan');
+  const awal = list.map((x) => x.id).join(',');
+  const urutan = () => [...tbody.children].map((tr) => Number(tr.dataset.id));
+  const segarkan = () => {
+    [...tbody.children].forEach((tr, i) => { tr.querySelector('.no-urut').textContent = i + 1; });
+    kotak.hidden = urutan().join(',') === awal;
+  };
+  segarkan();
+  let seret = null;
+  tbody.addEventListener('dragstart', (e) => {
+    seret = e.target.closest('tr');
+    if (!seret) return;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', seret.dataset.id);
+    e.dataTransfer.setDragImage(seret, 20, 20);
+    setTimeout(() => seret && seret.classList.add('diseret'), 0);
+  });
+  tbody.addEventListener('dragover', (e) => {
+    if (!seret) return;
+    e.preventDefault();
+    const tr = e.target.closest('tr');
+    if (!tr || tr === seret) return;
+    const k = tr.getBoundingClientRect();
+    tbody.insertBefore(seret, e.clientY > k.top + k.height / 2 ? tr.nextSibling : tr);
+  });
+  tbody.addEventListener('drop', (e) => e.preventDefault());
+  tbody.addEventListener('dragend', () => { if (seret) seret.classList.remove('diseret'); seret = null; segarkan(); });
+  tbody.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-geser]');
+    if (!b) return;
+    const tr = b.closest('tr');
+    if (b.dataset.geser === '-1' && tr.previousElementSibling) tbody.insertBefore(tr, tr.previousElementSibling);
+    if (b.dataset.geser === '1' && tr.nextElementSibling) tbody.insertBefore(tr.nextElementSibling, tr);
+    segarkan();
+    b.focus();
+  });
+  document.getElementById('batal-urutan').onclick = (e) => { e.preventDefault(); rute(); };
+  const tombol = document.getElementById('simpan-urutan');
+  tombol.onclick = async () => {
+    try {
+      await sibuk(tombol, () => api('jenisUrutkan', { ids: urutan() }));
+      INFO = null;
+      flash('Urutan jenis surat disimpan.');
+      rute();
+    } catch (err) { alert(err.message); }
+  };
 }
 
 // ---------------------------------------------------------------- PENGGUNA
@@ -360,24 +446,29 @@ async function halPengaturan() {
       Saat nomor untuk hari berikutnya terbit, cadangan hari ini disisihkan lebih dulu agar urutan tetap sesuai tanggal.</label></div>
   <div class="card"><h2>Awal penomoran per tahun</h2>
     <p class="muted">Nomor urut dimulai ulang tiap tahun. Bila aplikasi mulai dipakai di tengah tahun, isi tanggal mulai dan nomor awal (lanjutan dari nomor manual terakhir + 1).
-    Setelah nomor pertama tahun tsb terbit, tanggal mulai dikunci; nomor awal masih dapat <b>diturunkan</b> (lebih kecil dari nomor terkecil yang sudah ada) —
-    nomor di selanya otomatis menjadi nomor cadangan pada tanggal mulai.</p>
+    Setelah nomor pertama tahun tsb terbit, keduanya hanya dapat <b>dimundurkan</b>: nomor awal diubah menjadi lebih kecil dari nomor terkecil yang sudah ada,
+    dan tanggal mulai menjadi lebih awal (bersamaan dengan menurunkan nomor awal). Nomor di sela otomatis menjadi nomor cadangan — dibagi ke tanggal-tanggal
+    yang ditambahkan sesuai jatah cadangan harian, sisanya pada tanggal mulai sebelumnya.</p>
     <table class="tabel"><tr><th>Tahun</th><th>Tanggal mulai</th><th>Nomor awal</th><th></th></tr>
     ${p.tahun.map((t) => `<tr><td><b>${t.tahun}</b></td>
-      <td><input type="date" name="mulai_${t.tahun}" value="${esc(t.mulai)}" ${t.terkunci ? 'disabled' : ''}></td>
-      <td><input type="number" min="1" ${t.terkunci ? `max="${t.nomor_terkecil - 1}"` : ''} name="nomor_awal_${t.tahun}" value="${t.nomor_awal}"></td>
-      <td>${t.terkunci ? `<span class="muted">Sudah ada nomor (terkecil: <b>${t.nomor_terkecil}</b>). Tanggal mulai terkunci; nomor awal hanya dapat diubah menjadi ≤ ${t.nomor_terkecil - 1}.</span>` : ''}</td></tr>`).join('')}</table></div>
+      <td><input type="date" name="mulai_${t.tahun}" value="${esc(t.mulai)}" min="${t.tahun}-01-01" max="${t.terkunci ? esc(t.mulai) : t.tahun + '-12-31'}"></td>
+      <td><input type="number" min="1" ${t.terkunci ? (t.nomor_terkecil > 1 ? `max="${t.nomor_terkecil - 1}"` : 'readonly') : ''} name="nomor_awal_${t.tahun}" value="${t.nomor_awal}"></td>
+      <td>${t.terkunci ? `<span class="muted">Sudah ada nomor (terkecil: <b>${t.nomor_terkecil}</b>). ${t.nomor_terkecil > 1 ? `Nomor awal hanya dapat diubah menjadi ≤ ${t.nomor_terkecil - 1}` : 'Nomor awal sudah 1 sehingga tidak dapat diturunkan lagi'}; tanggal mulai hanya dapat dibuat lebih awal dari ${tglIndo(t.mulai)}.</span>` : ''}</td></tr>`).join('')}</table></div>
   <div class="aksi"><button class="btn btn-utama">Simpan Pengaturan</button></div></form>`;
   saatKirim(document.getElementById('f'), async (d) => {
-    for (const t of p.tahun.filter((x) => x.terkunci && Number(d['nomor_awal_' + x.tahun]) !== x.nomor_awal)) {
-      const baru = Number(d['nomor_awal_' + t.tahun]);
-      if (baru < t.nomor_terkecil && !confirm(`Ubah nomor awal ${t.tahun} menjadi ${baru}? Nomor ${baru}–${t.nomor_terkecil - 1} akan ditambahkan sebagai nomor cadangan pada ${tglIndo(t.mulai)}. Perubahan ini tidak dapat dibatalkan.`)) return;
+    for (const t of p.tahun.filter((x) => x.terkunci)) {
+      const baru = Number(d['nomor_awal_' + t.tahun]), mulai = d['mulai_' + t.tahun] || t.mulai;
+      const ubahMulai = mulai !== t.mulai, ubahNomor = baru !== t.nomor_awal;
+      if (ubahMulai && !ubahNomor) throw new Error(`Untuk membuat tanggal mulai ${t.tahun} lebih awal, turunkan juga nomor awalnya agar tersedia nomor bagi tanggal-tanggal yang ditambahkan.`);
+      if (!ubahNomor || baru >= t.nomor_terkecil) continue;
+      const tempat = ubahMulai ? `dibagi ke tanggal ${tglIndo(mulai)} s.d. sebelum ${tglIndo(t.mulai)} sesuai jatah cadangan harian (sisanya pada ${tglIndo(t.mulai)})` : `pada ${tglIndo(t.mulai)}`;
+      if (!confirm(`Ubah awal penomoran ${t.tahun}: nomor awal ${baru}${ubahMulai ? `, tanggal mulai ${tglIndo(mulai)}` : ''}?\n\nNomor ${baru}–${t.nomor_terkecil - 1} akan ditambahkan sebagai nomor cadangan, ${tempat}. Perubahan ini tidak dapat dibatalkan.`)) return;
     }
     await api('pengaturanSimpan', { data: {
       kode_universitas: d.kode_universitas, kode_fakultas: d.kode_fakultas,
       cadangan_hari_kerja: Number(d.cadangan_hari_kerja), cadangan_sabtu: Number(d.cadangan_sabtu), cadangan_minggu: Number(d.cadangan_minggu),
       izinkan_sisipan: !!d.izinkan_sisipan, izinkan_besok: !!d.izinkan_besok,
-      tahun: p.tahun.map((t) => ({ tahun: t.tahun, mulai: t.terkunci ? t.mulai : d['mulai_' + t.tahun], nomor_awal: Number(d['nomor_awal_' + t.tahun]) })),
+      tahun: p.tahun.map((t) => ({ tahun: t.tahun, mulai: d['mulai_' + t.tahun] || t.mulai, nomor_awal: Number(d['nomor_awal_' + t.tahun]) })),
     } });
     INFO = null;
     flash('Pengaturan disimpan.');

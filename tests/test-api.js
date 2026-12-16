@@ -229,17 +229,51 @@ cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
   cek('nomor terkecil dilaporkan', [th().terkunci, th().nomor_terkecil], [true, 5979]);
   cek('nomor awal sama/lebih besar ditolak', [atur(5979).ok, atur(5980).ok], [true, false]);
   cek('pesan penolakan jelas', /lebih kecil dari nomor terkecil yang sudah ada \(5979\)/.test(atur(6000).galat), true);
-  cek('turunkan ke 5950 diterima', atur(5950, '2026-12-01').ok, true);
-  cek('tanggal mulai tetap terkunci', th().mulai, '2026-12-15');
+  cek('mulai lebih lambat ditolak', /lebih awal/.test(atur(5950, '2026-12-16').galat), true);
+  cek('mulai lebih awal tanpa menurunkan nomor ditolak', /turunkan juga nomor awal/.test(atur(5979, '2026-12-01').galat), true);
+  cek('turunkan ke 5950 diterima', atur(5950).ok, true);
+  cek('tanggal mulai tidak berubah', th().mulai, '2026-12-15');
   cek('nomor awal tersimpan', th().nomor_awal, 5950);
   const petaDes = An('peta', { tahun: 2026, bulan: 12 });
   cek('5950–5978 jadi cadangan 15 Des', petaDes.filter((x) => x.tanggal === '2026-12-15' && x.status === 'cadangan').length, 29 + 3);
   cek('mundur 15 Des memakai nomor sela', bn('2026-12-15'), '5950');
   cek('nomor hari ini tetap lanjut', bn('2026-12-16'), '5983');
-  cek('turunkan lagi ke 5900', atur(5900).ok, true);
+  // Majukan tanggal mulai ke 10 Des (Kamis) sambil menurunkan nomor awal ke 5930:
+  // 5930–5949 (20 nomor) dibagi: 10,11,12 Des (Kam, Jum, Sab) masing-masing 3, 13 Des (Minggu) 0, 14 Des 3 → 12; sisa 8 pada 15 Des.
+  cek('mulai lebih awal + nomor turun diterima', atur(5930, '2026-12-10').ok, true);
+  cek('tanggal mulai berubah', [th().mulai, th().nomor_awal], ['2026-12-10', 5930]);
+  const pd = An('peta', { tahun: 2026, bulan: 12 });
+  const perTgl = (tg) => pd.filter((x) => x.tanggal === tg).map((x) => x.nomor);
+  cek('cadangan 10 Des', perTgl('2026-12-10'), ['5930', '5931', '5932']);
+  cek('cadangan 13 Des (Minggu) kosong', perTgl('2026-12-13'), []);
+  cek('cadangan 14 Des', perTgl('2026-12-14'), ['5939', '5940', '5941']);
+  cek('sisa pada 15 Des', perTgl('2026-12-15').slice(0, 2), ['5942', '5943']);
+  cek('mundur 11 Des memakai nomor tgl tsb', bn('2026-12-11'), '5933');
+  cek('peta memuat keterangan surat', (() => { const x = An('peta', { tahun: 2026, bulan: 12 }).find((y) => y.nomor === '5933'); return [x.surat.keperluan, x.surat.nama_pemohon, !!x.surat.nomor_surat]; })(),
+    [isi('2026-12-11').keperluan, isi('2026-12-11').nama_pemohon, true]);
+  cek('peta cadangan tanpa keterangan', An('peta', { tahun: 2026, bulan: 12 }).find((y) => y.nomor === '5934').surat, null);
+  cek('mulai beda tahun ditolak', atur(5920, '2025-12-31').ok, false);
+  cek('turunkan lagi ke 5900', atur(5900, '2026-12-10').ok, true);
   cek('turunkan ke 0 ditolak', atur(0).ok, false);
   const sl = kn.spreadsheet.getSheetByName('SlotNomor')._data().slice(1).map((r) => Number(r[2]));
   cek('tidak ada nomor ganda', sl.length, new Set(sl).size);
+}
+
+// --- urutan jenis surat ---
+{
+  const ku = buatKonteks({ sekarang: '2026-12-16' }); ku.api.pasang();
+  const Pu = (b) => { const r = ku.panggil(b); if (!r.ok) throw new Error(r.galat); return r.data; };
+  const tu = Pu({ aksi: 'login', username: 'admin', password: 'admin123' }).token;
+  const daftar = () => Pu({ aksi: 'jenisDaftar', token: tu }).map((j) => j.id);
+  const ids = daftar();
+  const baru = [ids[5], ...ids.filter((x) => x !== ids[5])].reverse();
+  cek('urutkan jenis', Pu({ aksi: 'jenisUrutkan', token: tu, ids: baru }), true);
+  cek('urutan tersimpan', daftar(), baru);
+  cek('urutan dipakai info publik', Pu({ aksi: 'info' }).jenis.map((j) => j.id), baru.filter((id) => Pu({ aksi: 'jenisDaftar', token: tu }).find((j) => j.id === id).aktif));
+  cek('daftar tidak lengkap ditolak', ku.panggil({ aksi: 'jenisUrutkan', token: tu, ids: baru.slice(1) }).ok, false);
+  cek('id ganda ditolak', ku.panggil({ aksi: 'jenisUrutkan', token: tu, ids: [baru[0], ...baru.slice(0, -1)] }).ok, false);
+  const td = (() => { Pu({ aksi: 'penggunaTambah', token: tu, data: { username: 'dekan', nama: 'Dekan', peran: 'dekan', password: 'rahasia123' } }); return Pu({ aksi: 'login', username: 'dekan', password: 'rahasia123' }).token; })();
+  cek('dekan tidak boleh mengurutkan', ku.panggil({ aksi: 'jenisUrutkan', token: td, ids: baru }).ok, false);
 }
 
 console.log(gagal ? `\n${gagal} pengujian GAGAL` : '\nSemua pengujian lulus');
