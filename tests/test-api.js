@@ -213,5 +213,34 @@ cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
   cek('Jumat (Sabtu libur): batas = Senin', Ps({ aksi: 'info' }).batas_tanggal, '2026-12-28');
 }
 
+// --- ubah nomor awal setelah ada nomor terbit ---
+{
+  const kn = buatKonteks({ sekarang: '2026-12-16' }); kn.api.pasang();
+  const Pn = (b) => { const r = kn.panggil(b); if (!r.ok) throw new Error(r.galat); return r.data; };
+  const tn = Pn({ aksi: 'login', username: 'admin', password: 'admin123' }).token;
+  const An = (aksi, x = {}) => Pn(Object.assign({ aksi, token: tn }, x));
+  const atur = (awal, mulai = '2026-12-15') => kn.panggil({ aksi: 'pengaturanSimpan', token: tn, data: { kode_universitas: '071073', kode_fakultas: 'FT',
+    cadangan_hari_kerja: 3, cadangan_sabtu: 3, cadangan_minggu: 0, izinkan_sisipan: true, izinkan_besok: true,
+    tahun: [{ tahun: 2026, mulai: mulai, nomor_awal: awal }, { tahun: 2027, mulai: '2027-01-01', nomor_awal: 1 }] } });
+  atur(5979);
+  const bn = (tgl) => An('buatLangsung', { data: isi(tgl) }).nomor_surat.split('/')[0];
+  cek('awal: 15 Des dicadangkan 5979–5981, hari ini 5982', bn('2026-12-16'), '5982');
+  const th = () => An('pengaturanAmbil').tahun[0];
+  cek('nomor terkecil dilaporkan', [th().terkunci, th().nomor_terkecil], [true, 5979]);
+  cek('nomor awal sama/lebih besar ditolak', [atur(5979).ok, atur(5980).ok], [true, false]);
+  cek('pesan penolakan jelas', /lebih kecil dari nomor terkecil yang sudah ada \(5979\)/.test(atur(6000).galat), true);
+  cek('turunkan ke 5950 diterima', atur(5950, '2026-12-01').ok, true);
+  cek('tanggal mulai tetap terkunci', th().mulai, '2026-12-15');
+  cek('nomor awal tersimpan', th().nomor_awal, 5950);
+  const petaDes = An('peta', { tahun: 2026, bulan: 12 });
+  cek('5950–5978 jadi cadangan 15 Des', petaDes.filter((x) => x.tanggal === '2026-12-15' && x.status === 'cadangan').length, 29 + 3);
+  cek('mundur 15 Des memakai nomor sela', bn('2026-12-15'), '5950');
+  cek('nomor hari ini tetap lanjut', bn('2026-12-16'), '5983');
+  cek('turunkan lagi ke 5900', atur(5900).ok, true);
+  cek('turunkan ke 0 ditolak', atur(0).ok, false);
+  const sl = kn.spreadsheet.getSheetByName('SlotNomor')._data().slice(1).map((r) => Number(r[2]));
+  cek('tidak ada nomor ganda', sl.length, new Set(sl).size);
+}
+
 console.log(gagal ? `\n${gagal} pengujian GAGAL` : '\nSemua pengujian lulus');
 process.exit(gagal ? 1 : 0);

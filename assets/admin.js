@@ -359,19 +359,25 @@ async function halPengaturan() {
       Izinkan surat bertanggal <b>hari kerja berikutnya</b> (mis. Kamis → Jumat, Sabtu → Senin). Hari dengan jatah cadangan 0 dianggap libur dan dilewati.
       Saat nomor untuk hari berikutnya terbit, cadangan hari ini disisihkan lebih dulu agar urutan tetap sesuai tanggal.</label></div>
   <div class="card"><h2>Awal penomoran per tahun</h2>
-    <p class="muted">Nomor urut dimulai ulang tiap tahun. Bila aplikasi mulai dipakai di tengah tahun, isi tanggal mulai dan nomor awal (lanjutan dari nomor manual terakhir + 1). Setelah nomor pertama tahun tsb terbit, isian ini dikunci.</p>
+    <p class="muted">Nomor urut dimulai ulang tiap tahun. Bila aplikasi mulai dipakai di tengah tahun, isi tanggal mulai dan nomor awal (lanjutan dari nomor manual terakhir + 1).
+    Setelah nomor pertama tahun tsb terbit, tanggal mulai dikunci; nomor awal masih dapat <b>diturunkan</b> (lebih kecil dari nomor terkecil yang sudah ada) —
+    nomor di selanya otomatis menjadi nomor cadangan pada tanggal mulai.</p>
     <table class="tabel"><tr><th>Tahun</th><th>Tanggal mulai</th><th>Nomor awal</th><th></th></tr>
     ${p.tahun.map((t) => `<tr><td><b>${t.tahun}</b></td>
       <td><input type="date" name="mulai_${t.tahun}" value="${esc(t.mulai)}" ${t.terkunci ? 'disabled' : ''}></td>
-      <td><input type="number" min="1" name="nomor_awal_${t.tahun}" value="${t.nomor_awal}" ${t.terkunci ? 'disabled' : ''}></td>
-      <td>${t.terkunci ? '<span class="muted">terkunci (sudah ada nomor)</span>' : ''}</td></tr>`).join('')}</table></div>
+      <td><input type="number" min="1" ${t.terkunci ? `max="${t.nomor_terkecil - 1}"` : ''} name="nomor_awal_${t.tahun}" value="${t.nomor_awal}"></td>
+      <td>${t.terkunci ? `<span class="muted">Sudah ada nomor (terkecil: <b>${t.nomor_terkecil}</b>). Tanggal mulai terkunci; nomor awal hanya dapat diubah menjadi ≤ ${t.nomor_terkecil - 1}.</span>` : ''}</td></tr>`).join('')}</table></div>
   <div class="aksi"><button class="btn btn-utama">Simpan Pengaturan</button></div></form>`;
   saatKirim(document.getElementById('f'), async (d) => {
+    for (const t of p.tahun.filter((x) => x.terkunci && Number(d['nomor_awal_' + x.tahun]) !== x.nomor_awal)) {
+      const baru = Number(d['nomor_awal_' + t.tahun]);
+      if (baru < t.nomor_terkecil && !confirm(`Ubah nomor awal ${t.tahun} menjadi ${baru}? Nomor ${baru}–${t.nomor_terkecil - 1} akan ditambahkan sebagai nomor cadangan pada ${tglIndo(t.mulai)}. Perubahan ini tidak dapat dibatalkan.`)) return;
+    }
     await api('pengaturanSimpan', { data: {
       kode_universitas: d.kode_universitas, kode_fakultas: d.kode_fakultas,
       cadangan_hari_kerja: Number(d.cadangan_hari_kerja), cadangan_sabtu: Number(d.cadangan_sabtu), cadangan_minggu: Number(d.cadangan_minggu),
       izinkan_sisipan: !!d.izinkan_sisipan, izinkan_besok: !!d.izinkan_besok,
-      tahun: p.tahun.filter((t) => !t.terkunci).map((t) => ({ tahun: t.tahun, mulai: d['mulai_' + t.tahun], nomor_awal: Number(d['nomor_awal_' + t.tahun]) })),
+      tahun: p.tahun.map((t) => ({ tahun: t.tahun, mulai: t.terkunci ? t.mulai : d['mulai_' + t.tahun], nomor_awal: Number(d['nomor_awal_' + t.tahun]) })),
     } });
     INFO = null;
     flash('Pengaturan disimpan.');

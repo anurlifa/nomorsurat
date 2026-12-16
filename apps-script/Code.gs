@@ -536,10 +536,15 @@ const AKSI_SUPERADMIN = {
       cadangan_sabtu: String(cfgTahun(t).cadSabtu), cadangan_minggu: String(cfgTahun(t).cadMinggu),
       izinkan_sisipan: p.izinkan_sisipan === '1',
       izinkan_besok: (p.izinkan_besok || '1') === '1',
-      tahun: [t, t + 1].map((th) => ({
-        tahun: th, mulai: cfgTahun(th).mulai, nomor_awal: cfgTahun(th).nomorAwal,
-        terkunci: slot.some((s) => s.tahun === th),
-      })),
+      tahun: [t, t + 1].map((th) => {
+        const ada = slot.filter((s) => s.tahun === th);
+        return {
+          tahun: th, mulai: cfgTahun(th).mulai, nomor_awal: cfgTahun(th).nomorAwal,
+          terkunci: ada.length > 0,
+          // nomor terkecil yang sudah ada: nomor awal baru harus lebih kecil dari ini
+          nomor_terkecil: ada.length ? ada.reduce((m, s) => Math.min(m, s.nomor_urut), Infinity) : null,
+        };
+      }),
     };
   },
   pengaturanSimpan: (r, u) => denganKunci(() => {
@@ -549,8 +554,19 @@ const AKSI_SUPERADMIN = {
     const ch = Number(d.cadangan_hari_kerja), cs = Number(d.cadangan_sabtu), cm = Number(d.cadangan_minggu);
     if (![ch, cs, cm].every((x) => x >= 0 && x <= 50 && x % 1 === 0)) g.push('Jumlah cadangan harus bilangan bulat 0–50.');
     const slot = new Tabel('SlotNomor').semua();
+    const turunkan = []; // tahun yang sudah berjalan & nomor awalnya diturunkan
     (d.tahun || []).forEach((t) => {
-      if (slot.some((s) => s.tahun === Number(t.tahun))) return;
+      const ada = slot.filter((s) => s.tahun === Number(t.tahun));
+      if (ada.length) {
+        const baru = Number(t.nomor_awal), lama = cfgTahun(Number(t.tahun)).nomorAwal;
+        if (t.nomor_awal === undefined || t.nomor_awal === '' || baru === lama) return;
+        const terkecil = ada.reduce((m, s) => Math.min(m, s.nomor_urut), Infinity);
+        if (!(baru >= 1 && baru % 1 === 0)) g.push('Nomor awal tahun ' + t.tahun + ' harus bilangan bulat minimal 1.');
+        else if (baru >= terkecil) g.push('Nomor awal tahun ' + t.tahun + ' hanya dapat diubah menjadi lebih kecil dari nomor terkecil yang sudah ada (' + terkecil + ').');
+        else if (terkecil - baru > 5000) g.push('Selisih nomor awal tahun ' + t.tahun + ' terlalu besar (maksimal 5000 nomor).');
+        else turunkan.push({ tahun: Number(t.tahun), dari: baru, sampai: terkecil - 1 });
+        return;
+      }
       if (!validTanggal(t.mulai) || t.mulai.slice(0, 4) !== String(t.tahun)) g.push('Tanggal mulai tahun ' + t.tahun + ' harus berada di tahun ' + t.tahun + '.');
       if (!(Number(t.nomor_awal) >= 1)) g.push('Nomor awal tahun ' + t.tahun + ' minimal 1.');
     });
@@ -562,6 +578,15 @@ const AKSI_SUPERADMIN = {
     setPengaturan('cadangan_minggu', String(cm));
     setPengaturan('izinkan_sisipan', d.izinkan_sisipan ? '1' : '0');
     setPengaturan('izinkan_besok', d.izinkan_besok ? '1' : '0');
+    // Nomor di sela (nomor awal baru s.d. nomor terkecil - 1) menjadi cadangan pada tanggal mulai.
+    turunkan.forEach((x) => {
+      const mulai = cfgTahun(x.tahun).mulai;
+      const baris = [];
+      for (let n = x.dari; n <= x.sampai; n++) baris.push({ tahun: x.tahun, nomor_urut: n, sisipan: '', tanggal: mulai, status: 'cadangan', surat_id: '' });
+      new Tabel('SlotNomor').tambahBanyak(baris);
+      setPengaturan('nomor_awal_' + x.tahun, String(x.dari));
+      catatLog(u, null, 'ubah_nomor_awal', x.tahun + ': ' + x.dari + ' (cadangan ' + x.dari + '–' + x.sampai + ' pada ' + mulai + ')');
+    });
     (d.tahun || []).forEach((t) => {
       if (slot.some((s) => s.tahun === Number(t.tahun))) return;
       setPengaturan('mulai_' + t.tahun, t.mulai);
