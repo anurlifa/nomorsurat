@@ -77,6 +77,7 @@ Versi: **Versi baru** → **Terapkan**. URL tetap sama, `config.js` tidak perlu 
 
 ## Catatan penting
 - **Jangan mengubah/menghapus baris di tab `SlotNomor` dan `Surat` secara manual** — gunakan aplikasi.
+- **Salah mengisi tanggal mulai / nomor awal** padahal sudah ada nomor terbit? Gunakan **Pengaturan → Reset penomoran**: semua nomor tahun tsb dihapus dan penomoran dimulai lagi dari tanggal & nomor awal baru. Surat yang sudah bernomor dapat dikembalikan ke status *menunggu* (untuk disetujui ulang) atau dihapus seluruhnya.
 - Agar cepat, data **Pengaturan** dan **JenisSurat** disimpan sementara (cache) di server selama 10 menit. Perubahan lewat aplikasi langsung berlaku; perubahan yang diketik langsung di Google Sheet baru terlihat paling lambat 10 menit kemudian.
 - Browser menyimpan salinan daftar jenis surat (per hari) dan halaman yang terakhir dibuka, sehingga halaman tampil seketika lalu diperbarui di latar belakang (muncul tanda "Memperbarui data…" di pojok kanan bawah).
   Kode jenis surat sebaiknya juga diubah lewat menu *Jenis Surat*.

@@ -45,6 +45,7 @@ function buatSheet(nama) {
         },
         setValue: (v) => range.setValues([[v]]),
         getValue: () => range.getValues()[0][0],
+        clearContent: () => { for (let i = 0; i < nr; i++) { const row = data[r - 1 + i]; if (row) for (let j = 0; j < nc; j++) row[c - 1 + j] = ''; } return range; },
       };
       return range;
     },

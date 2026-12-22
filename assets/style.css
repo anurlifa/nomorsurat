@@ -81,3 +81,8 @@ button[disabled]{opacity:.6;cursor:wait}
 .tanda-segar{position:fixed;right:16px;bottom:16px;background:#1e293b;color:#fff;font-size:.85rem;padding:8px 14px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.2);opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:50}
 .tanda-segar.tampil{opacity:.92;transform:none}
 .tanda-segar:before{content:"";display:inline-block;width:11px;height:11px;margin-right:8px;vertical-align:-1px;border:2px solid #64748b;border-top-color:#fff;border-radius:50%;animation:putar .8s linear infinite}
+.zona-bahaya{border:1px solid #fca5a5;background:#fff7f7}
+.zona-bahaya h2{color:#b91c1c}
+.pilihan{border:1px solid var(--garis);border-radius:8px;padding:10px 14px;margin:10px 0}
+.pilihan legend{font-weight:600;font-size:.9rem;padding:0 6px}
+.pilihan .cek{display:flex;gap:8px;align-items:flex-start;margin:6px 0}

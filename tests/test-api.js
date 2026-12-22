@@ -276,6 +276,48 @@ cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
   cek('dekan tidak boleh mengurutkan', ku.panggil({ aksi: 'jenisUrutkan', token: td, ids: baru }).ok, false);
 }
 
+// --- reset penomoran ---
+{
+  const kr = buatKonteks({ sekarang: '2026-12-16' }); kr.api.pasang();
+  const Pr = (b) => { const r = kr.panggil(b); if (!r.ok) throw new Error(r.galat); return r.data; };
+  const tr = Pr({ aksi: 'login', username: 'admin', password: 'admin123' }).token;
+  const Ar = (aksi, x = {}) => Pr(Object.assign({ aksi, token: tr }, x));
+  Ar('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 3, cadangan_minggu: 0, izinkan_sisipan: true, izinkan_besok: true,
+    tahun: [{ tahun: 2026, mulai: '2026-12-15', nomor_awal: 1 }, { tahun: 2027, mulai: '2027-01-01', nomor_awal: 1 }] } });
+  const terbit = (tgl) => Ar('buatLangsung', { data: isi(tgl) });
+  const s1 = terbit('2026-12-16'), s2 = terbit('2026-12-15');
+  const kodeMenunggu = Pr({ aksi: 'ajukan', data: Object.assign(isi('2026-12-16'), { jenis_id: '' }) }).kode_lacak;
+  cek('nomor salah sebelum reset', [s1.nomor_surat.split('/')[0], s2.nomor_surat.split('/')[0]], ['4', '1']);
+  const reset = (x) => kr.panggil(Object.assign({ aksi: 'resetPenomoran', token: tr, tahun: 2026, mulai: '2026-12-01', nomor_awal: 5900, mode: 'menunggu', konfirmasi: 'RESET 2026' }, x));
+  cek('reset tanpa konfirmasi ditolak', /RESET 2026/.test(reset({ konfirmasi: 'reset' }).galat), true);
+  cek('reset tanggal beda tahun ditolak', reset({ mulai: '2025-12-01' }).ok, false);
+  cek('reset nomor 0 ditolak', reset({ nomor_awal: 0 }).ok, false);
+  const td = (() => { Ar('penggunaTambah', { data: { username: 'dekan2', nama: 'Dekan', peran: 'dekan', password: 'rahasia123' } }); return Pr({ aksi: 'login', username: 'dekan2', password: 'rahasia123' }).token; })();
+  cek('dekan tidak boleh reset', kr.panggil({ aksi: 'resetPenomoran', token: td, tahun: 2026, mulai: '2026-12-01', nomor_awal: 5900, mode: 'menunggu', konfirmasi: 'RESET 2026' }).ok, false);
+  const h = reset({});
+  cek('reset mode menunggu', [h.ok, h.data.surat], [true, 2]);
+  const th = () => Ar('pengaturanAmbil').tahun[0];
+  cek('pengaturan baru berlaku', [th().mulai, th().nomor_awal], ['2026-12-01', 5900]);
+  const det = Ar('detailSurat', { id: s1.id }).surat;
+  cek('surat kembali menunggu tanpa nomor', [det.status, det.nomor_surat, /direset/.test(det.catatan_admin)], ['menunggu', '', true]);
+  cek('permohonan lain tetap', Pr({ aksi: 'cek', kode: kodeMenunggu }).status, 'menunggu');
+  const ok = Ar('simpanSurat', { id: s1.id, data: isi('2026-12-16'), setujui: true });
+  cek('disetujui ulang dengan nomor baru', ok.nomor_surat.split('/')[0] >= '5900', true);
+  const petaR = Ar('peta', { tahun: 2026, bulan: 12 });
+  cek('cadangan dibuat ulang mulai 1 Des', petaR[0].nomor + '@' + petaR[0].tanggal, '5900@2026-12-01');
+  const sl = kr.spreadsheet.getSheetByName('SlotNomor')._data().slice(1).filter((x) => x[0] !== '' && x[0] !== undefined);
+  cek('tidak ada nomor lama tersisa', sl.every((x) => Number(x[2]) >= 5900), true);
+  // mode hapus
+  const jumlahSuratSebelum = Ar('daftarSurat', { status: 'semua' }).length;
+  const h2 = reset({ mode: 'hapus', mulai: '2026-12-10', nomor_awal: 100 });
+  cek('reset mode hapus', [h2.ok, h2.data.surat], [true, jumlahSuratSebelum]);
+  cek('surat tahun tsb terhapus', Ar('daftarSurat', { status: 'semua' }).length, 0);
+  const baru = terbit('2026-12-16');
+  cek('id surat tidak dipakai ulang', baru.id > s2.id && baru.id > s1.id, true);
+  cek('nomor mulai dari awal baru', Number(baru.nomor_surat.split('/')[0]) > 100, true);
+  cek('detail surat baru tanpa riwayat lama', Ar('detailSurat', { id: baru.id }).log.every((l) => !/permohonan_baru/.test(l.aksi)), true);
+}
+
 // --- penebak jenis di browser (assets/app.js) harus sama dengan di server ---
 {
   const vm = require('vm'), fs = require('fs'), path = require('path');

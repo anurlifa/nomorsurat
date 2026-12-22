@@ -473,7 +473,42 @@ async function halPengaturan() {
       <td><input type="date" name="mulai_${t.tahun}" value="${esc(t.mulai)}" min="${t.tahun}-01-01" max="${t.terkunci ? esc(t.mulai) : t.tahun + '-12-31'}"></td>
       <td><input type="number" min="1" ${t.terkunci ? (t.nomor_terkecil > 1 ? `max="${t.nomor_terkecil - 1}"` : 'readonly') : ''} name="nomor_awal_${t.tahun}" value="${t.nomor_awal}"></td>
       <td>${t.terkunci ? `<span class="muted">Sudah ada nomor (terkecil: <b>${t.nomor_terkecil}</b>). ${t.nomor_terkecil > 1 ? `Nomor awal hanya dapat diubah menjadi ≤ ${t.nomor_terkecil - 1}` : 'Nomor awal sudah 1 sehingga tidak dapat diturunkan lagi'}; tanggal mulai hanya dapat dibuat lebih awal dari ${tglIndo(t.mulai)}.</span>` : ''}</td></tr>`).join('')}</table></div>
-  <div class="aksi"><button class="btn btn-utama">Simpan Pengaturan</button></div></form>`;
+  <div class="aksi"><button class="btn btn-utama">Simpan Pengaturan</button></div></form>
+  ${p.tahun.some((t) => t.terkunci) ? `<div class="card zona-bahaya"><h2>Reset penomoran</h2>
+    <p>Gunakan bila tanggal mulai / nomor awal terlanjur salah padahal sudah ada nomor yang terbit. Semua nomor tahun yang dipilih
+    (terpakai maupun cadangan) <b>dihapus</b>, lalu penomoran dimulai lagi dari tanggal mulai &amp; nomor awal baru di bawah.</p>
+    <form id="f-reset">
+      <div class="grid2">
+        <label>Tahun <select name="tahun">${p.tahun.filter((t) => t.terkunci).map((t) => `<option value="${t.tahun}">${t.tahun} — ${t.terpakai} nomor terpakai</option>`).join('')}</select></label>
+        <label>Tanggal mulai baru <input type="date" name="mulai" required></label>
+        <label>Nomor awal baru <input type="number" name="nomor_awal" min="1" required placeholder="mis. 5980"></label>
+      </div>
+      <fieldset class="pilihan"><legend>Surat yang sudah bernomor pada tahun tsb</legend>
+        <label class="cek"><input type="radio" name="mode" value="menunggu" checked> <span><b>Kembalikan ke status "menunggu"</b> tanpa nomor — data surat tetap ada dan dapat disetujui ulang untuk mendapat nomor baru.</span></label>
+        <label class="cek"><input type="radio" name="mode" value="hapus"> <span><b>Hapus semua surat &amp; permohonan</b> bertanggal tahun tsb (mis. bila semuanya hanya data uji coba).</span></label>
+      </fieldset>
+      <label>Ketik <code id="teks-konfirmasi">RESET ${p.tahun.find((t) => t.terkunci).tahun}</code> untuk konfirmasi <input name="konfirmasi" required autocomplete="off"></label>
+      <div class="aksi"><button class="btn btn-bahaya">Reset Penomoran</button></div>
+    </form></div>` : ''}`;
+  const fr = document.getElementById('f-reset');
+  if (fr) {
+    fr.tahun.onchange = () => {
+      document.getElementById('teks-konfirmasi').textContent = 'RESET ' + fr.tahun.value;
+      fr.mulai.min = fr.tahun.value + '-01-01'; fr.mulai.max = fr.tahun.value + '-12-31';
+    };
+    fr.tahun.onchange();
+    saatKirim(fr, async (d) => {
+      if (String(d.konfirmasi).trim().toUpperCase() !== 'RESET ' + d.tahun) throw new Error('Ketik RESET ' + d.tahun + ' pada kolom konfirmasi.');
+      const t = p.tahun.find((x) => String(x.tahun) === d.tahun);
+      const akibat = d.mode === 'hapus' ? 'SEMUA surat & permohonan bertanggal ' + d.tahun + ' akan DIHAPUS.'
+        : t.terpakai + ' surat bernomor akan dikembalikan ke status menunggu tanpa nomor.';
+      if (!confirm(`Reset penomoran ${d.tahun}?\n\nSemua nomor ${d.tahun} dihapus. ${akibat}\nPenomoran dimulai lagi ${tglIndo(d.mulai)} dari nomor ${d.nomor_awal}.\n\nTindakan ini tidak dapat dibatalkan.`)) return;
+      const h = await api('resetPenomoran', { tahun: Number(d.tahun), mulai: d.mulai, nomor_awal: Number(d.nomor_awal), mode: d.mode, konfirmasi: d.konfirmasi });
+      INFO = null; lupakanInfo();
+      flash(`Penomoran ${d.tahun} direset: ${h.nomor_dihapus} nomor dihapus, ${h.surat} surat ${h.mode === 'hapus' ? 'dihapus' : 'dikembalikan ke status menunggu'}. Penomoran dimulai ${tglIndo(d.mulai)} dari nomor ${d.nomor_awal}.`);
+      pergi('#pengaturan');
+    });
+  }
   saatKirim(document.getElementById('f'), async (d) => {
     for (const t of p.tahun.filter((x) => x.terkunci)) {
       const baru = Number(d['nomor_awal_' + t.tahun]), mulai = d['mulai_' + t.tahun] || t.mulai;

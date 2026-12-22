@@ -573,10 +573,59 @@ const AKSI_SUPERADMIN = {
           terkunci: ada.length > 0,
           // nomor terkecil yang sudah ada: nomor awal baru harus lebih kecil dari ini
           nomor_terkecil: ada.length ? ada.reduce((m, s) => Math.min(m, s.nomor_urut), Infinity) : null,
+          terpakai: ada.filter((s) => s.status === 'terpakai').length,
         };
       }),
     };
   },
+  /**
+   * Reset penomoran satu tahun: hapus semua nomor (terpakai & cadangan) tahun tsb lalu mulai lagi
+   * dengan tanggal mulai & nomor awal baru. Surat yang sudah bernomor:
+   *  - mode 'menunggu': dikembalikan ke status menunggu (tanpa nomor) agar dapat disetujui ulang;
+   *  - mode 'hapus'   : seluruh surat/permohonan bertanggal tahun tsb ikut dihapus.
+   */
+  resetPenomoran: (r, u) => denganKunci(() => {
+    const tahun = Number(r.tahun);
+    if (!(tahun >= 2000 && tahun <= 2100)) throw galat('Tahun tidak valid.');
+    if (String(r.konfirmasi || '').trim().toUpperCase() !== 'RESET ' + tahun) throw galat('Ketik RESET ' + tahun + ' pada kolom konfirmasi.');
+    const mulai = String(r.mulai || ''), awal = Number(r.nomor_awal);
+    if (!validTanggal(mulai) || mulai.slice(0, 4) !== String(tahun)) throw galat('Tanggal mulai harus berada di tahun ' + tahun + '.');
+    if (!(awal >= 1 && awal % 1 === 0)) throw galat('Nomor awal harus bilangan bulat minimal 1.');
+    if (['menunggu', 'hapus'].indexOf(r.mode) < 0) throw galat('Pilih apa yang dilakukan pada surat yang sudah bernomor.');
+
+    const T = new Tabel('SlotNomor'), S = new Tabel('Surat');
+    const slot = T.semua(), surat = S.semua();
+    const slotTahun = {};
+    slot.forEach((x) => { if (x.tahun === tahun) slotTahun[x.id] = x; });
+    const nomorDihapus = Object.keys(slotTahun).length;
+    let suratTersisa = surat, jumlahSurat = 0;
+    if (r.mode === 'hapus') {
+      suratTersisa = surat.filter((x) => !slotTahun[x.slot_id] && String(x.tanggal_surat).slice(0, 4) !== String(tahun));
+      jumlahSurat = surat.length - suratTersisa.length;
+      // Nomor id surat yang dihapus tidak dipakai lagi (agar riwayat log tidak tertukar).
+      setPengaturan('id_terakhir_Surat', String(surat.reduce((m, x) => Math.max(m, x.id), Number(pengaturan('id_terakhir_Surat', 0)))));
+    } else {
+      surat.forEach((x) => {
+        if (x.status !== 'disetujui' || !slotTahun[x.slot_id]) return;
+        Object.assign(x, {
+          status: 'menunggu', slot_id: '', diproses_oleh: '', diproses_at: '',
+          catatan_admin: (x.catatan_admin ? x.catatan_admin + '\n' : '') + 'Nomor ' + x.nomor_surat + ' dihapus karena penomoran ' + tahun + ' direset.',
+          nomor_surat: '',
+        });
+        jumlahSurat++;
+      });
+    }
+    setPengaturan('id_terakhir_SlotNomor', String(slot.reduce((m, x) => Math.max(m, x.id), Number(pengaturan('id_terakhir_SlotNomor', 0)))));
+    S.tulisUlang(suratTersisa);
+    T.tulisUlang(slot.filter((x) => x.tahun !== tahun));
+    setPengaturan('mulai_' + tahun, mulai);
+    setPengaturan('nomor_awal_' + tahun, String(awal));
+    setPengaturan('ditutup_' + tahun, tambahHari(mulai, -1));
+    catatLog(u, null, 'reset_penomoran', tahun + ': ' + nomorDihapus + ' nomor dihapus, ' + jumlahSurat + ' surat ' +
+      (r.mode === 'hapus' ? 'dihapus' : 'dikembalikan ke menunggu') + '; mulai ' + mulai + ' dari nomor ' + awal);
+    return { nomor_dihapus: nomorDihapus, surat: jumlahSurat, mode: r.mode };
+  }),
+
   pengaturanSimpan: (r, u) => denganKunci(() => {
     const d = r.data || {};
     const g = [];
@@ -879,7 +928,8 @@ Tabel.prototype._baris = function (o) { return this.kolom.map((c) => tulisSel(o[
 Tabel.prototype.tambahBanyak = function (list) {
   if (!list.length) return list;
   const semua = this.semua();
-  let id = this.kolom[0] === 'id' ? semua.reduce((m, x) => Math.max(m, x.id || 0), 0) : 0;
+  // id baru = terbesar + 1 (juga melewati id yang pernah dihapus oleh reset penomoran)
+  let id = this.kolom[0] === 'id' ? semua.reduce((m, x) => Math.max(m, x.id || 0), Number(muatPengaturan()['id_terakhir_' + this.nama] || 0)) : 0;
   const awal = this.sh.getLastRow() + 1;
   pastikanBaris(this.sh, awal + list.length - 1);
   list.forEach((o, i) => {
@@ -891,6 +941,19 @@ Tabel.prototype.tambahBanyak = function (list) {
   list.forEach((o) => semua.push(o));
   this._berubah();
   return list;
+};
+/** Tulis ulang seluruh isi tabel (dipakai saat reset penomoran; jauh lebih cepat daripada menghapus baris satu per satu). */
+Tabel.prototype.tulisUlang = function (list) {
+  const sh = this.sh;
+  const lama = sh.getLastRow() - 1;
+  if (lama > 0) sh.getRange(2, 1, lama, this.kolom.length).clearContent();
+  list.forEach((o, i) => { o._baris = i + 2; });
+  if (list.length) {
+    pastikanBaris(sh, list.length + 1);
+    sh.getRange(2, 1, list.length, this.kolom.length).setNumberFormat('@').setValues(list.map((o) => this._baris(o)));
+  }
+  this._data = list;
+  this._berubah();
 };
 Tabel.prototype.tambah = function (o) { return this.tambahBanyak([o])[0]; };
 Tabel.prototype.ubah = function (o) {
