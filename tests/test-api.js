@@ -437,5 +437,64 @@ cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
   cek('login mengirim info', [lg.info.jenis.length, lg.info.hari_ini], [jenisB.length, '2026-12-16']);
 }
 
+// --- template surat (.docx) ---
+{
+  const fs = require('fs'), path = require('path');
+  const k3 = buatKonteks({ sekarang: '2026-12-21' });
+  k3.api.pasang();
+  const P3 = (b) => { const r = k3.panggil(b); if (!r.ok) throw new Error(r.galat); return r.data; };
+  const t3 = P3({ aksi: 'login', username: 'admin', password: 'admin123' }).token;
+  const A3 = (aksi, isi = {}) => P3(Object.assign({ aksi, token: t3 }, isi));
+  const C3 = (aksi, isi = {}) => k3.panggil(Object.assign({ aksi, token: t3 }, isi));
+  A3('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 3, cadangan_minggu: 0, izinkan_sisipan: true, izinkan_besok: true,
+    tahun: [{ tahun: 2026, mulai: '2026-12-21', nomor_awal: 5979 }, { tahun: 2027, mulai: '2027-01-01', nomor_awal: 1 }] } });
+  const J3 = Object.fromEntries(P3({ aksi: 'info' }).jenis.map((j) => [j.kode, j.id]));
+  const berkas = fs.readFileSync(path.join(__dirname, 'contoh', 'Template Surat Tugas HaKI.docx'));
+  cek('bukan .docx ditolak', C3('templateSimpan', { data: { nama: 'X', file_base64: 'aGFsbw==', file_nama: 'x.pdf' } }).galat, 'Template harus berupa file Word .docx.');
+  cek('docx rusak ditolak', C3('templateSimpan', { data: { nama: 'X', file_base64: 'aGFsbw==', file_nama: 'x.docx' } }).galat, 'File bukan dokumen Word (.docx) yang valid.');
+  const tid = A3('templateSimpan', { data: { nama: 'Surat Tugas HaKI / Paten', jenis_id: J3['AK.IIId'], file_base64: berkas.toString('base64'), file_nama: 'haki.docx' } }).id;
+  const tpl = A3('templateDaftar')[0];
+  cek('penanda terbaca dari template', tpl.isian_semua.map((f) => f.kunci + ':' + f.tipe), ['NOMOR:otomatis', 'TAHUN:otomatis', 'NAMA DOSEN DAN GELAR:teks', 'NIDN DOSEN:teks', 'PANGKAT:teks', 'GOLONGAN:teks',
+    'JABATAN FUNGSIONAL:teks', 'NAMA PRODI:otomatis', 'HAK CIPTA/HAK PATEN:pilihan', 'JUDUL CIPTAAN/INVENSI:teks', 'TANGGAL SURAT:otomatis']);
+  cek('pilihan HaKI', tpl.isian_semua.find((f) => f.tipe === 'pilihan').pilihan, ['HAK CIPTA', 'HAK PATEN']);
+  const infoT = P3({ aksi: 'info' }).template;
+  cek('info memuat template + isian untuk pemohon (tanpa otomatis)', [infoT.length, infoT[0].isian.length], [1, 7]);
+  // ubah label & pilihan
+  A3('templateSimpan', { data: { id: tid, nama: 'Surat Tugas HaKI / Paten', jenis_id: J3['AK.IIId'], isian: [{ kunci: 'HAK CIPTA/HAK PATEN', label: 'Jenis HaKI', tipe: 'pilihan', pilihan: 'Hak Cipta / Hak Paten' }] } });
+  cek('label & pilihan diubah', A3('templateDaftar')[0].isian_semua.find((f) => f.kunci === 'HAK CIPTA/HAK PATEN'), { kunci: 'HAK CIPTA/HAK PATEN', label: 'Jenis HaKI', tipe: 'pilihan', otomatis: false, pilihan: ['Hak Cipta', 'Hak Paten'] });
+  // pemohon mengajukan dengan format surat -> jenis otomatis dari template
+  const nilai = { 'NAMA DOSEN DAN GELAR': 'Andy Haryoko, S.T., M.T.', 'NIDN DOSEN': '0712345678', PANGKAT: 'Penata Muda Tk. I', GOLONGAN: 'III/b',
+    'JABATAN FUNGSIONAL': 'Asisten Ahli', 'HAK CIPTA/HAK PATEN': 'Hak Cipta', 'JUDUL CIPTAAN/INVENSI': 'Aplikasi Penomoran Surat <FT> & "Arsip"', 'NIDN LAIN': 'diabaikan' };
+  const kode = P3({ aksi: 'ajukan', data: { nama_pemohon: 'Andy Haryoko', status_pemohon: 'Dosen', prodi: 'Teknik Industri', tanggal_surat: '2026-12-21',
+    keperluan: 'Surat tugas pengajuan HaKI', tujuan: '', atas_nama: 'Andy Haryoko', template_id: tid, isian: nilai } }).kode_lacak;
+  const sm = A3('daftarSurat', { status: 'menunggu' })[0];
+  cek('jenis dari template', sm.jenis_id, J3['AK.IIId']);
+  cek('isian tersimpan (hanya milik template)', Object.keys(JSON.parse(sm.isian).nilai).length, 7);
+  cek('dokumen sebelum bernomor ditolak', C3('buatDokumen', { id: sm.id, template_id: tid, isian: nilai }).galat, 'Dokumen dapat dibuat setelah nomor surat terbit.');
+  const d0 = A3('detailSurat', { id: sm.id }).surat;
+  A3('simpanSurat', { id: sm.id, setujui: true, data: Object.assign({}, d0, { template_id: tid, isian: JSON.parse(d0.isian).nilai }) });
+  const dok = A3('buatDokumen', { id: sm.id, template_id: tid, isian: Object.assign({}, nilai, { 'JUDUL CIPTAAN/INVENSI': nilai['JUDUL CIPTAAN/INVENSI'] }) });
+  cek('nama file', dok.nama_file, 'Surat Tugas HaKI - Paten - Andy Haryoko - 5979-071073-FT-AK.IIId-2026.docx');
+  cek('tidak ada isian kosong', dok.kosong, []);
+  const xml = k3.bacaZip(Buffer.from(dok.base64, 'base64')).find((f) => f.nama === 'word/document.xml').data.toString('utf8');
+  const teks = (xml.match(/<w:t[^>]*>[^<]*<\/w:t>/g) || []).map((x) => x.replace(/<[^>]+>/g, '')).join('');
+  cek('nomor terisi', teks.includes('No: 5979/071073/FT/AK.IIId/2026'), true);
+  cek('nama, NIDN, pangkat terisi', [teks.includes('Andy Haryoko, S.T., M.T.'), teks.includes('0712345678'), teks.includes('Penata Muda Tk. I / III/b')], [true, true, true]);
+  cek('prodi & tanggal otomatis', [teks.includes('Prodi Teknik Industri, Fakultas'), teks.includes('Tuban, 21 Desember 2026')], [true, true]);
+  cek('karakter khusus aman', xml.includes('Aplikasi Penomoran Surat &lt;FT&gt; &amp; "Arsip"'), true);
+  cek('tidak ada penanda tersisa', /\[[A-Z ]+\]/.test(teks), false);
+  cek('stabilo penanda dihapus', (xml.match(/w:highlight/g) || []).length, 0);
+  cek('file lain utuh (kop gambar)', k3.bacaZip(Buffer.from(dok.base64, 'base64')).some((f) => f.nama === 'word/media/image1.jpeg'), true);
+  const s2 = A3('detailSurat', { id: sm.id }).surat;
+  cek('arsip di Drive tercatat', !!s2.dokumen && k3.drive.file[s2.dokumen].folder, 'Arsip Surat');
+  const dok2 = A3('buatDokumen', { id: sm.id, template_id: tid, isian: Object.assign({}, nilai, { 'NIDN DOSEN': '' }) });
+  cek('isian kosong dilaporkan', dok2.kosong, ['NIDN Dosen']);
+  cek('label rapi', A3('templateDaftar')[0].isian_semua.map((f) => f.label).slice(2, 4), ['Nama Dosen dan Gelar', 'NIDN Dosen']);
+  cek('arsip lama dibuang', k3.drive.file[s2.dokumen].dibuang, true);
+  cek('riwayat isian', A3('isianRiwayat')[0]['NAMA DOSEN DAN GELAR'], 'Andy Haryoko, S.T., M.T.');
+  cek('cek publik tidak bocor isian', 'isian' in P3({ aksi: 'cek', kode }), false);
+  fs.writeFileSync(path.join(require('os').tmpdir(), 'hasil-surat.docx'), Buffer.from(dok.base64, 'base64'));
+}
+
 console.log(gagal ? `\n${gagal} pengujian GAGAL` : '\nSemua pengujian lulus');
 process.exit(gagal ? 1 : 0);

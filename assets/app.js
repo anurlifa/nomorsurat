@@ -18,7 +18,7 @@ function hariIniLokal() {
 
 // Aksi yang hanya membaca data. Aksi lain (menyimpan/mengubah) menghapus salinan halaman di browser
 // agar setelah menyimpan, halaman berikutnya selalu memuat data terbaru.
-const AKSI_BACA = ['info', 'cek', 'saya', 'dasbor', 'daftarSurat', 'detailSurat', 'agenda', 'peta', 'tebakJenis', 'jenisDaftar', 'penggunaDaftar', 'pengaturanAmbil', 'nomorKosong', 'liburDaftar'];
+const AKSI_BACA = ['isianRiwayat', 'templateDaftar', 'info', 'cek', 'saya', 'dasbor', 'daftarSurat', 'detailSurat', 'agenda', 'peta', 'tebakJenis', 'jenisDaftar', 'penggunaDaftar', 'pengaturanAmbil', 'nomorKosong', 'liburDaftar'];
 
 async function api(aksi, data = {}) {
   const url = window.API_URL || '';
@@ -143,12 +143,71 @@ function formSuratHtml(info, d = {}, opsi = {}) {
   <div class="grid2">
     <label>Ditujukan kepada / untuk <input name="tujuan" maxlength="300" value="${esc(d.tujuan)}" placeholder="opsional, mis. Seluruh dosen Teknik Industri"></label>
     <label>Atas nama (khusus surat tugas) <input name="atas_nama" maxlength="300" value="${esc(d.atas_nama)}" placeholder="nama yang ditugaskan"></label>
-  </div>`;
+  </div>
+  ${htmlPilihTemplate(info, d)}`;
 }
+
+// ---------------------------------------------------------------- FORMAT SURAT (TEMPLATE)
+function isianSurat(d) { try { return d && d.isian ? JSON.parse(d.isian) : null; } catch (e) { return null; } }
+/** Pilihan format surat + kolom isiannya (kosong bila belum ada template). */
+function htmlPilihTemplate(info, d = {}) {
+  const daftar = info.template || [];
+  if (!daftar.length) return '';
+  const lama = isianSurat(d) || {};
+  const tpl = daftar.find((t) => t.id === Number(lama.template_id));
+  return `<div class="blok-template">
+    <label>Format surat (opsional) <select name="template_id">
+      <option value="">— tanpa format, hanya minta nomor —</option>
+      ${daftar.map((t) => `<option value="${t.id}" ${tpl && tpl.id === t.id ? 'selected' : ''}>${esc(t.nama)}</option>`).join('')}</select>
+      <small>Pilih bila suratnya ingin sekalian dibuatkan, lalu isi data yang diminta. Nomor, tanggal &amp; prodi terisi otomatis.</small></label>
+    <div class="isian-template">${tpl ? htmlIsianTemplate(tpl, lama.nilai || {}) : ''}</div></div>`;
+}
+function htmlIsianTemplate(tpl, nilai = {}) {
+  if (!tpl.isian.length) return '<p class="muted">Format ini tidak memerlukan isian tambahan.</p>';
+  return `<div class="grid2">${tpl.isian.map((f) => {
+    const v = nilai[f.kunci] || '', nama = 'isian__' + f.kunci;
+    const kolom = f.tipe === 'pilihan'
+      ? `<select name="${esc(nama)}" data-kunci="${esc(f.kunci)}"><option value="">— pilih —</option>${f.pilihan.map((x) => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`
+      : f.tipe === 'panjang'
+        ? `<textarea name="${esc(nama)}" data-kunci="${esc(f.kunci)}" rows="3" maxlength="3000">${esc(v)}</textarea>`
+        : `<input name="${esc(nama)}" data-kunci="${esc(f.kunci)}" maxlength="500" value="${esc(v)}" autocomplete="off">`;
+    return `<label class="${f.tipe === 'panjang' ? 'lebar' : ''}">${esc(f.label)} ${kolom}</label>`;
+  }).join('')}</div>`;
+}
+// Ganti format surat → tampilkan kolom isiannya (dipasang sekali untuk semua formulir).
+if (typeof document !== 'undefined') document.addEventListener('change', (ev) => {
+  const sel = ev.target;
+  if (sel.name === 'template_id') {
+    const form = sel.form;
+    const daftar = (window.INFO_TEMPLATE || (typeof INFO !== 'undefined' && INFO && INFO.template) || (infoTersimpan() || {}).template || []);
+    const tpl = daftar.find((t) => t.id === Number(sel.value));
+    // Pertahankan isian yang sudah diketik bila kuncinya sama.
+    const lama = {};
+    form.querySelectorAll('[data-kunci]').forEach((x) => { lama[x.dataset.kunci] = x.value; });
+    form.querySelector('.isian-template').innerHTML = tpl ? htmlIsianTemplate(tpl, lama) : '';
+    const jenis = form.querySelector('[name=jenis_id]');
+    if (tpl && tpl.jenis_id && jenis && [...jenis.options].some((o) => Number(o.value) === tpl.jenis_id)) {
+      jenis.value = String(tpl.jenis_id);
+      const saran = form.querySelector('#saran-jenis');
+      if (saran) saran.textContent = 'Jenis surat mengikuti format "' + tpl.nama + '".';
+    }
+    const kep = form.querySelector('[name=keperluan]');
+    if (tpl && kep && !kep.value.trim()) kep.value = tpl.nama;
+  } else if (sel.dataset && sel.dataset.kunci && /^NAMA(?! PRODI)/.test(sel.dataset.kunci)) {
+    // Nama yang ditugaskan → kolom "Atas nama" bila masih kosong.
+    const an = sel.form && sel.form.querySelector('[name=atas_nama]');
+    if (an && !an.value.trim()) an.value = sel.value.trim();
+  }
+});
 
 function dataForm(form) {
   const d = {};
-  new FormData(form).forEach((v, k) => { d[k] = typeof v === 'string' ? v.trim() : v; });
+  new FormData(form).forEach((v, k) => {
+    v = typeof v === 'string' ? v.trim() : v;
+    if (k.startsWith('isian__')) (d.isian = d.isian || {})[k.slice(7)] = v;
+    else d[k] = v;
+  });
+  if ('template_id' in d && !d.template_id) delete d.isian;
   return d;
 }
 

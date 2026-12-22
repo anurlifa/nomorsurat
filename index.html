@@ -39,6 +39,7 @@
   let disentuh = false;
   form.addEventListener('input', () => { disentuh = true; }, { once: true });
   const gambar = (info) => {
+    window.INFO_TEMPLATE = info.template || [];
     document.getElementById('kolom').innerHTML = formSuratHtml(info, {}, { tanpaJenis: true });
     document.getElementById('format').innerHTML = `Format nomor: <code>nomorUrut/${esc(info.kode_universitas)}/${esc(info.kode_fakultas)}/jenisSurat/tahun</code>`;
     form.classList.remove('hidden');

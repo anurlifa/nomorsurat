@@ -6,7 +6,7 @@ let INFO = null;
 
 const MENU = [
   ['dasbor', 'Dasbor'], ['permohonan', 'Permohonan'], ['buat', 'Buat Nomor'], ['agenda', 'Buku Agenda'], ['peta', 'Peta Nomor'],
-  ['jenis', 'Jenis Surat', 'admin'], ['pengguna', 'Pengguna', 'admin'], ['pengaturan', 'Pengaturan', 'admin'],
+  ['jenis', 'Jenis Surat', 'admin'], ['format', 'Format Surat', 'admin'], ['pengguna', 'Pengguna', 'admin'], ['pengaturan', 'Pengaturan', 'admin'],
 ];
 const CARA = {
   baru: 'nomor berikutnya', cadangan: 'nomor cadangan pada tanggal tsb',
@@ -107,7 +107,7 @@ async function rute() {
   if (!SAYA && hal !== 'login') return pergi('#login');
   if (SAYA && hal === 'login') return pergi('#dasbor');
   const halaman = { login: halLogin, dasbor: halDasbor, permohonan: halDaftar, surat: halSurat, buat: halBuat, agenda: halAgenda,
-    peta: halPeta, jenis: halJenis, pengguna: halPengguna, pengaturan: halPengaturan, akun: halAkun }[hal.split('?')[0]] || halDasbor;
+    peta: halPeta, jenis: halJenis, format: halFormat, pengguna: halPengguna, pengaturan: halPengaturan, akun: halAkun }[hal.split('?')[0]] || halDasbor;
   isi.innerHTML = '<div class="memuat">Memuat…</div>';
   try {
     if (SAYA && !INFO) {
@@ -220,6 +220,11 @@ async function halSurat(id) {
     <form id="f-ganti">${htmlNomorManual('Ganti nomor surat ini')}<div class="aksi"><button class="btn">Ganti Nomor</button></div></form></div>` : ''}
   ${p ? (p.galat ? `<div class="card card-peringatan"><b>Belum dapat diberi nomor:</b> ${esc(p.galat)}</div>`
     : `<div class="card card-info">Bila disetujui sekarang, nomor yang akan diterbitkan: <b>${esc(p.nomor_surat)}</b> <small class="muted">(${CARA[p.cara]})</small></div>`) : ''}
+  ${s.status === 'disetujui' && (INFO.template || []).length ? `<div class="card card-info" id="kartu-dokumen"><h2>Dokumen surat</h2>
+    <p>Pilih <b>Format surat</b> dan lengkapi isiannya pada formulir di bawah, lalu klik <b>Buat Dokumen Word</b>. Isian ikut tersimpan.</p>
+    <div class="aksi"><button type="button" class="btn btn-utama" id="buat-dokumen">📄 Buat Dokumen Word (.docx)</button>
+    ${s.dokumen ? `<a class="btn" href="https://drive.google.com/file/d/${encodeURIComponent(s.dokumen)}/view" target="_blank" rel="noopener">Arsip terakhir di Google Drive</a>` : ''}</div>
+    <div id="hasil-dokumen"></div></div>` : ''}
   <div class="card"><form id="f">
   ${bisaUbah ? `${formSuratHtml(INFO, s, { saran: s.status === 'menunggu' ? (s.jenis_saran || 'Periksa kembali jenis surat sebelum menyetujui.') : '' })}
     <label>Catatan admin (alasan penolakan / catatan perubahan — terlihat oleh pemohon)
@@ -242,6 +247,27 @@ async function halSurat(id) {
   ${log.length ? `<div class="card"><h2>Riwayat</h2><table class="tabel">${log.map((l) => `<tr><td>${esc(l.waktu)}</td><td>${esc(l.pengguna)}</td><td>${esc(l.aksi)}</td><td>${esc(l.detail)}</td></tr>`).join('')}</table></div>` : ''}`;
 
   const thn = () => ((document.querySelector('#f [name=tanggal_surat]') || {}).value || s.tanggal_surat || INFO.hari_ini).slice(0, 4);
+  pasangRiwayatIsian(document.getElementById('f'));
+  const tDok = document.getElementById('buat-dokumen');
+  if (tDok) tDok.onclick = async () => {
+    const d = dataForm(document.getElementById('f'));
+    const hasil = document.getElementById('hasil-dokumen');
+    hasil.innerHTML = '';
+    if (!d.template_id) {
+      hasil.innerHTML = alertHtml('Pilih <b>Format surat</b> pada formulir di bawah lebih dulu.');
+      document.querySelector('#f [name=template_id]').focus();
+      return;
+    }
+    try {
+      const h = await sibuk(tDok, () => api('buatDokumen', { id: s.id, template_id: Number(d.template_id), isian: d.isian || {} }));
+      unduhBase64(h.base64, h.nama_file, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      hasil.innerHTML = `<p>✔ <b>${esc(h.nama_file)}</b> diunduh. <a href="${esc(h.url)}" target="_blank" rel="noopener">Buka arsip di Google Drive</a>.</p>`
+        + (h.kosong.length ? `<p class="alert alert-galat">Isian berikut masih kosong di dokumen: <b>${h.kosong.map(esc).join(', ')}</b>. Lengkapi lalu klik Buat Dokumen lagi, atau isi langsung di Word.</p>` : '');
+    } catch (e) {
+      if (e.kode === 'SESI') return keluar(e.message);
+      hasil.innerHTML = alertHtml(esc(e.message));
+    }
+  };
   if (s.status === 'menunggu') { pasangTebakJenis(document.getElementById('f')); pasangNomorManual(document.getElementById('f'), thn); }
   const fg = document.getElementById('f-ganti');
   if (fg) {
@@ -285,10 +311,11 @@ async function halBuat() {
     ${htmlNomorManual()}
     <div class="aksi"><button class="btn btn-utama">Terbitkan Nomor</button></div></form></div>`;
   pasangTebakJenis(document.getElementById('f'));
+  pasangRiwayatIsian(document.getElementById('f'));
   pasangNomorManual(document.getElementById('f'), () => (document.querySelector('#f [name=tanggal_surat]').value || INFO.hari_ini).slice(0, 4));
   saatKirim(document.getElementById('f'), async (d) => {
     const r = await api('buatLangsung', { data: d });
-    flash(`Nomor surat berhasil dibuat: <b>${esc(r.nomor_surat)}</b>`);
+    flash(`Nomor surat berhasil dibuat: <b>${esc(r.nomor_surat)}</b>` + (d.template_id ? ' — klik <b>Buat Dokumen Word</b> untuk mengunduh suratnya.' : ''));
     pergi('#surat/' + r.id);
   });
 }
@@ -475,6 +502,120 @@ function pasangUrutJenis(list) {
       rute();
     } catch (err) { alert(err.message); }
   };
+}
+
+function unduhBase64(b64, nama, tipe) {
+  const bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([u8], { type: tipe })), download: nama });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function bacaFileBase64(file) {
+  return new Promise((ok, gagal) => {
+    const fr = new FileReader();
+    fr.onload = () => ok(String(fr.result).split(',')[1] || '');
+    fr.onerror = () => gagal(new Error('File tidak dapat dibaca.'));
+    fr.readAsDataURL(file);
+  });
+}
+
+/**
+ * Isian yang pernah dipakai: saran nama (datalist) & isi otomatis data lain (NIDN, pangkat, …)
+ * saat nama yang sama dipilih lagi.
+ */
+let RIWAYAT_ISIAN = null;
+function pasangRiwayatIsian(form) {
+  if (!form) return;
+  const muat = () => (RIWAYAT_ISIAN = RIWAYAT_ISIAN || api('isianRiwayat').catch(() => []));
+  const kunciNama = (k) => /^NAMA(?! PRODI)/.test(k);
+  form.addEventListener('focusin', async (e) => {
+    const el = e.target;
+    if (!el.dataset || !el.dataset.kunci || el.tagName !== 'INPUT') return;
+    const k = el.dataset.kunci, id = 'riwayat-' + k.replace(/[^A-Z0-9]+/gi, '-');
+    if (el.getAttribute('list')) return;
+    const nilai = [...new Set((await muat()).map((x) => x[k]).filter(Boolean))].slice(0, 50);
+    if (!nilai.length) return;
+    let dl = document.getElementById(id);
+    if (!dl) { dl = document.createElement('datalist'); dl.id = id; document.body.appendChild(dl); }
+    dl.innerHTML = nilai.map((v) => `<option value="${esc(v)}">`).join('');
+    el.setAttribute('list', id);
+  });
+  form.addEventListener('change', async (e) => {
+    const el = e.target;
+    if (!el.dataset || !kunciNama(el.dataset.kunci || '') || !el.value.trim()) return;
+    const lama = (await muat()).find((x) => x[el.dataset.kunci] === el.value.trim());
+    if (!lama) return;
+    form.querySelectorAll('[data-kunci]').forEach((x) => {
+      if (x !== el && !x.value.trim() && lama[x.dataset.kunci] && !kunciNama(x.dataset.kunci) && !/JUDUL|TEMPAT|TANGGAL|KEGIATAN/.test(x.dataset.kunci)) x.value = lama[x.dataset.kunci];
+    });
+  });
+}
+
+// ---------------------------------------------------------------- FORMAT SURAT (TEMPLATE)
+const TIPE_ISIAN = { teks: 'Teks singkat', panjang: 'Teks panjang', pilihan: 'Pilihan', otomatis: 'Otomatis dari data surat' };
+async function halFormat(id) {
+  const [daftar, jenis] = await Promise.all([api('templateDaftar'), api('jenisDaftar')]);
+  const t = daftar.find((x) => x.id === Number(id));
+  const opsiJenis = (v) => `<option value="">— tidak ditentukan —</option>` + jenis.filter((j) => j.aktif || j.id === v).sort((a, b) => a.urutan - b.urutan)
+    .map((j) => `<option value="${j.id}" ${j.id === v ? 'selected' : ''}>${esc(j.kode + ' — ' + j.uraian)}</option>`).join('');
+  isi.innerHTML = `<h1>Format Surat (Template)</h1>${ambilFlash()}
+  <p class="muted">Unggah template surat dalam format <b>Word (.docx)</b>. Tulis bagian yang perlu diisi di dalam <b>kurung siku</b>, mis. <code>[NAMA DOSEN DAN GELAR]</code>, <code>[NIDN DOSEN]</code>,
+  <code>[HAK CIPTA/HAK PATEN]</code> (garis miring = pilihan). Penanda berikut terisi otomatis: <code>[NOMOR]</code>, <code>[TAHUN]</code>, <code>[NOMOR SURAT]</code>, <code>[TANGGAL SURAT]</code>,
+  <code>[NAMA PRODI]</code>, <code>[KEPERLUAN]</code>, <code>[TUJUAN]</code>, <code>[ATAS NAMA]</code>, <code>[NAMA PEMOHON]</code>, <code>[KODE JENIS]</code>. Kop, gaya huruf &amp; tata letak tetap seperti template.</p>
+  ${t ? `<div class="card"><h2>Ubah: ${esc(t.nama)}</h2><form id="f-ubah">
+    <div class="grid2"><label>Nama format * <input name="nama" required maxlength="150" value="${esc(t.nama)}"></label>
+    <label>Jenis surat (kode nomor) <select name="jenis_id">${opsiJenis(t.jenis_id)}</select>
+      <small>Bila diisi, permohonan dengan format ini otomatis memakai jenis tersebut.</small></label></div>
+    <label class="cek"><input type="checkbox" name="aktif" ${t.aktif ? 'checked' : ''}> Aktif (tampil di formulir permohonan)</label>
+    <h3>Isian</h3>
+    <table class="tabel"><tr><th>Penanda di template</th><th>Label di formulir</th><th>Tipe</th><th>Pilihan (pisahkan dengan /)</th></tr>
+    ${t.isian_semua.map((f, i) => `<tr><td><code>[${esc(f.kunci)}]</code></td>
+      <td><input name="label_${i}" value="${esc(f.label)}" maxlength="100"></td>
+      <td><select name="tipe_${i}">${Object.keys(TIPE_ISIAN).map((k) => `<option value="${k}" ${f.tipe === k ? 'selected' : ''}>${TIPE_ISIAN[k]}</option>`).join('')}</select></td>
+      <td><input name="pilihan_${i}" value="${esc(f.pilihan.join(' / '))}" placeholder="hanya untuk tipe Pilihan"></td></tr>`).join('')}</table>
+    <label>Ganti file template (opsional) <input type="file" name="berkas" accept=".docx">
+      <small>Penanda dibaca ulang; pengaturan isian dengan penanda yang sama dipertahankan.</small></label>
+    <div class="aksi"><button class="btn btn-utama">Simpan</button> <button type="button" class="btn" id="unduh-tpl">Unduh template</button> <a href="#format">batal</a></div>
+  </form></div>` : `<div class="card"><h2>Tambah format surat</h2><form id="f-baru">
+    <div class="grid2"><label>Nama format * <input name="nama" required maxlength="150" placeholder="mis. Surat Tugas HaKI / Paten"></label>
+    <label>Jenis surat (kode nomor) <select name="jenis_id">${opsiJenis(0)}</select></label></div>
+    <label>File template (.docx) * <input type="file" name="berkas" accept=".docx" required></label>
+    <div class="aksi"><button class="btn btn-utama">Unggah</button></div></form></div>`}
+  <div class="card"><h2>Daftar format surat</h2>
+  ${daftar.length ? `<table class="tabel"><tr><th>Nama</th><th>Jenis</th><th>Isian</th><th>Status</th><th></th></tr>
+    ${daftar.map((x) => `<tr class="${x.aktif ? '' : 'nonaktif'}"><td><b>${esc(x.nama)}</b></td>
+      <td>${esc((jenis.find((j) => j.id === x.jenis_id) || {}).kode || '-')}</td>
+      <td><small class="muted">${esc(x.isian_semua.map((f) => f.label + (f.otomatis ? ' (otomatis)' : '')).join(', '))}</small></td>
+      <td>${x.aktif ? 'Aktif' : '<span class="muted">Nonaktif</span>'}</td><td><a class="btn btn-kecil" href="#format/${x.id}">Ubah</a></td></tr>`).join('')}</table>`
+    : '<p class="muted">Belum ada format surat.</p>'}</div>`;
+  const segarkan = () => { INFO = null; lupakanInfo(); };
+  const fb = document.getElementById('f-baru');
+  if (fb) saatKirim(fb, async (d) => {
+    const file = fb.berkas.files[0];
+    if (!file) throw new Error('Pilih file template (.docx).');
+    const h = await api('templateSimpan', { data: { nama: d.nama, jenis_id: Number(d.jenis_id) || '', file_nama: file.name, file_base64: await bacaFileBase64(file) } });
+    segarkan();
+    flash('Template diunggah. Periksa label &amp; tipe setiap isian di bawah.');
+    pergi('#format/' + h.id);
+  });
+  const fu = document.getElementById('f-ubah');
+  if (fu) {
+    saatKirim(fu, async (d) => {
+      const file = fu.berkas.files[0];
+      const data = { id: t.id, nama: d.nama, jenis_id: Number(d.jenis_id) || '', aktif: !!d.aktif,
+        isian: t.isian_semua.map((f, i) => ({ kunci: f.kunci, label: d['label_' + i], tipe: d['tipe_' + i], pilihan: d['pilihan_' + i] })) };
+      if (file) Object.assign(data, { file_nama: file.name, file_base64: await bacaFileBase64(file) });
+      await api('templateSimpan', { data });
+      segarkan();
+      flash('Format surat disimpan.');
+      pergi('#format/' + t.id);
+    });
+    document.getElementById('unduh-tpl').onclick = async (e) => {
+      try { const h = await sibuk(e.target, () => api('templateUnduh', { id: t.id })); unduhBase64(h.base64, h.nama_file, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'); }
+      catch (err) { alert(err.message); }
+    };
+  }
 }
 
 // ---------------------------------------------------------------- PENGGUNA

@@ -95,3 +95,7 @@ button.chip:hover{border-color:var(--utama);color:var(--utama)}
 .nomor-manual summary{cursor:pointer;font-weight:600}
 .nomor-manual .daftar-kosong{margin-top:6px;display:flex;flex-direction:column;gap:6px}
 .libur-nonaktif td{color:var(--redup);text-decoration:line-through}
+.blok-template{border:1px dashed var(--garis,#cbd5e1);border-radius:10px;padding:.75rem 1rem;margin:.5rem 0 1rem;background:#f8fafc}
+.blok-template .isian-template:not(:empty){margin-top:.5rem}
+.blok-template label.lebar{grid-column:1/-1}
+#kartu-dokumen h2{margin-top:0}

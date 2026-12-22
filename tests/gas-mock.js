@@ -3,6 +3,7 @@
 const fs = require('fs');
 const vm = require('vm');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const path = require('path');
 
 function buatSheet(nama) {
@@ -51,6 +52,71 @@ function buatSheet(nama) {
     },
   };
   return sh;
+}
+
+// ---- Blob, ZIP (untuk .docx) & Drive tiruan
+function buatBlob(buf, tipe, nama) {
+  return {
+    buf, tipe, nama,
+    getBytes() { return Array.from(this.buf).map((x) => (x > 127 ? x - 256 : x)); },
+    getName() { return this.nama; }, setName(n) { this.nama = n; return this; },
+    getContentType() { return this.tipe; }, setContentType(t) { this.tipe = t; return this; },
+    getDataAsString() { return this.buf.toString('utf8'); },
+  };
+}
+const crcTabel = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(buf) { let c = 0xffffffff; for (const b of buf) c = crcTabel[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function bacaZip(buf) {
+  let e = buf.length - 22;
+  while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('Bukan file zip');
+  const n = buf.readUInt16LE(e + 10);
+  let p = buf.readUInt32LE(e + 16);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const metode = buf.readUInt16LE(p + 10), ukuran = buf.readUInt32LE(p + 20);
+    const ln = buf.readUInt16LE(p + 28), le = buf.readUInt16LE(p + 30), lk = buf.readUInt16LE(p + 32), off = buf.readUInt32LE(p + 42);
+    const nama = buf.slice(p + 46, p + 46 + ln).toString('utf8');
+    const lh = off + 30 + buf.readUInt16LE(off + 26) + buf.readUInt16LE(off + 28);
+    const raw = buf.slice(lh, lh + ukuran);
+    out.push({ nama, data: metode === 8 ? zlib.inflateRawSync(raw) : Buffer.from(raw) });
+    p += 46 + ln + le + lk;
+  }
+  return out;
+}
+function tulisZip(files) {
+  const lokal = [], pusat = [];
+  let off = 0;
+  files.forEach((f) => {
+    const nama = Buffer.from(f.nama, 'utf8'), data = zlib.deflateRawSync(f.data), crc = crc32(f.data);
+    const h = Buffer.alloc(30);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(8, 8);
+    h.writeUInt32LE(crc, 14); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(f.data.length, 22); h.writeUInt16LE(nama.length, 26);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x0800, 8); c.writeUInt16LE(8, 10);
+    c.writeUInt32LE(crc, 16); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(f.data.length, 24); c.writeUInt16LE(nama.length, 28); c.writeUInt32LE(off, 42);
+    lokal.push(h, nama, data); pusat.push(c, nama);
+    off += 30 + nama.length + data.length;
+  });
+  const cd = Buffer.concat(pusat), e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+  return Buffer.concat([...lokal, cd, e]);
+}
+const drive = { folder: {}, file: {}, n: 0 };
+function buatFolder(nama) {
+  const id = 'fld' + (++drive.n);
+  const f = { id, nama, isTrashed: () => false, getId: () => id, getUrl: () => 'https://drive.google.com/drive/folders/' + id,
+    createFile: (blob) => {
+      const fid = 'f' + (++drive.n);
+      const b = buatBlob(Buffer.from(blob.buf), blob.tipe, blob.nama);
+      const file = { id: fid, nama: blob.nama, folder: nama, dibuang: false, getId: () => fid, getUrl: () => 'https://drive.google.com/file/d/' + fid + '/view',
+        getBlob: () => buatBlob(Buffer.from(b.buf), b.tipe, b.nama), setTrashed(v) { this.dibuang = v; } };
+      drive.file[fid] = file;
+      return file;
+    },
+    createFolder: (n) => buatFolder(n) };
+  drive.folder[id] = f;
+  return f;
 }
 
 function buatKonteks(opsi = {}) {
@@ -126,6 +192,15 @@ function buatKonteks(opsi = {}) {
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
       computeDigest: (alg, s) => Array.from(crypto.createHash('sha256').update(s, 'utf8').digest()),
       base64Encode: (b) => Buffer.from(b.map((x) => x & 255)).toString('base64'),
+      base64Decode: (t) => Array.from(Buffer.from(t, 'base64')).map((x) => (x > 127 ? x - 256 : x)),
+      newBlob: (data, tipe, nama) => buatBlob(Buffer.isBuffer(data) ? data : typeof data === 'string' ? Buffer.from(data, 'utf8') : Buffer.from(data.map((x) => x & 255)), tipe, nama),
+      unzip: (blob) => bacaZip(blob.buf).map((f) => buatBlob(f.data, '', f.nama)),
+      zip: (blobs, nama) => buatBlob(tulisZip(blobs.map((b) => ({ nama: b.getName(), data: b.buf }))), 'application/zip', nama),
+    },
+    DriveApp: {
+      createFolder: (n) => buatFolder(n),
+      getFolderById: (id) => { const f = drive.folder[id]; if (!f) throw new Error('Folder tidak ada'); return f; },
+      getFileById: (id) => { const f = drive.file[id]; if (!f) throw new Error('File tidak ada'); return f; },
     },
   };
   vm.createContext(ctx);
@@ -133,7 +208,7 @@ function buatKonteks(opsi = {}) {
   vm.runInContext(kode + '\n;globalThis.__api = { pasang, doPost, doGet, proses, hitungAlokasi, formatNomor, tebakJenis, SKEMA, KATA_KUNCI_AWAL };', ctx);
   const api = ctx.__api;
   return {
-    api, jam, spreadsheet, hitung,
+    api, jam, spreadsheet, hitung, drive, buatBlob, bacaZip,
     nolkanHitung() { Object.keys(hitung).forEach((k) => delete hitung[k]); },
     panggil(body) { // seperti fetch dari browser
       const out = api.doPost({ postData: { contents: JSON.stringify(body) } });

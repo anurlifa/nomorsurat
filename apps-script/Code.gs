@@ -27,11 +27,12 @@ const SKEMA = {
   JenisSurat: ['id', 'kode', 'uraian', 'contoh', 'bidang', 'urutan', 'aktif', 'kata_kunci'],
   Surat: ['id', 'kode_lacak', 'sumber', 'nama_pemohon', 'status_pemohon', 'kontak', 'prodi', 'tanggal_surat',
     'jenis_id', 'keperluan', 'tujuan', 'atas_nama', 'status', 'catatan_admin', 'nomor_surat', 'slot_id',
-    'diproses_oleh', 'diproses_at', 'dibuat_at', 'jenis_saran'],
+    'diproses_oleh', 'diproses_at', 'dibuat_at', 'jenis_saran', 'isian', 'dokumen'],
   SlotNomor: ['id', 'tahun', 'nomor_urut', 'sisipan', 'tanggal', 'status', 'surat_id', 'catatan'],
   Pengguna: ['id', 'username', 'nama', 'peran', 'salt', 'hash'],
   Log: ['waktu', 'pengguna', 'surat_id', 'aksi', 'detail'],
   TanggalMerah: ['tanggal', 'nama', 'sumber', 'aktif'],
+  Template: ['id', 'nama', 'jenis_id', 'file_id', 'isian', 'aktif', 'diubah_at'],
 };
 // Kalender publik Google "Hari libur di Indonesia" (dipakai untuk mengisi tab TanggalMerah).
 const KALENDER_LIBUR = 'en.indonesian#holiday@group.v.calendar.google.com';
@@ -293,7 +294,7 @@ function pastikanKolomBaru() {
   const s = ss();
   Object.keys(SKEMA).forEach((nama) => {
     let sh = s.getSheetByName(nama);
-    if (!sh && nama === 'TanggalMerah' && s.getSheetByName('SlotNomor')) {
+    if (!sh && (nama === 'TanggalMerah' || nama === 'Template') && s.getSheetByName('SlotNomor')) {
       sh = s.insertSheet(nama);
       sh.setFrozenRows(1);
     }
@@ -350,6 +351,7 @@ const AKSI_PUBLIK = {
     kode_fakultas: pengaturan('kode_fakultas', 'FT'),
     hari_ini: hariIni(),
     batas_tanggal: batasTanggal(),
+    template: daftarTemplate(true).map(templatePublik),
   }),
   ajukan: (r) => denganKunci(() => {
     const d = validasiSurat(r.data || {}, true);
@@ -507,6 +509,40 @@ const AKSI_ADMIN = {
     catatLog(u, s.id, 'ganti_nomor', lama + ' → ' + s.nomor_surat);
     return { id: s.id, nomor_surat: s.nomor_surat };
   }),
+
+  /** Buat dokumen Word dari template untuk surat yang sudah bernomor; isian ikut disimpan. */
+  buatDokumen: (r, u) => {
+    const hasil = denganKunci(() => {
+      const S = new Tabel('Surat');
+      const s = S.semua().find((x) => x.id === Number(r.id));
+      if (!s) throw galat('Data tidak ditemukan.');
+      if (s.status !== 'disetujui') throw galat('Dokumen dapat dibuat setelah nomor surat terbit.');
+      const tpl = daftarTemplate(false).find((t) => t.id === Number(r.template_id));
+      if (!tpl) throw galat('Pilih format surat (template).');
+      const nilai = bersihkanIsian(tpl, r.isian);
+      s.isian = JSON.stringify({ template_id: tpl.id, nilai: nilai });
+      const slot = new Tabel('SlotNomor').semua().find((x) => x.id === s.slot_id) || {};
+      const lengkap = suratLengkap().find((x) => x.id === s.id);
+      const isi = nilaiPenanda(tpl, Object.assign({}, lengkap, { isian: s.isian }), slot, nilai);
+      const kosong = tpl.isian.filter((f) => !f.otomatis && !String(isi[f.kunci] || '').trim()).map((f) => f.label);
+      const blob = isiDocx(DriveApp.getFileById(tpl.file_id).getBlob(), isi);
+      const namaFile = (tpl.nama + ' - ' + (s.atas_nama || s.nama_pemohon) + ' - ' + s.nomor_surat).replace(/[\\/:*?"<>|]+/g, '-').slice(0, 150) + '.docx';
+      blob.setName(namaFile);
+      // Arsip di Google Drive (versi sebelumnya untuk surat ini dibuang ke sampah).
+      if (s.dokumen) { try { DriveApp.getFileById(s.dokumen).setTrashed(true); } catch (e) { /* abaikan */ } }
+      const arsip = folderAplikasi('Arsip Surat').createFile(blob);
+      s.dokumen = arsip.getId();
+      S.ubah(s);
+      catatLog(u, s.id, 'buat_dokumen', tpl.nama);
+      return { nama_file: namaFile, base64: Utilities.base64Encode(blob.getBytes()), url: arsip.getUrl(), kosong: kosong };
+    });
+    return hasil;
+  },
+
+  /** Isian yang pernah dipakai (terbaru dulu) — untuk saran & isi otomatis data dosen. */
+  isianRiwayat: () => new Tabel('Surat').semua().filter((s) => s.isian)
+    .sort((a, b) => cmp(b.diproses_at || b.dibuat_at, a.diproses_at || a.dibuat_at)).slice(0, 300)
+    .map((s) => { try { return JSON.parse(s.isian).nilai || {}; } catch (e) { return {}; } }),
 
   /** Nomor kosong (cadangan & bekas dibatalkan) satu tahun, untuk pilihan nomor manual. */
   nomorKosong: (r) => {
@@ -685,6 +721,69 @@ const AKSI_SUPERADMIN = {
     catatLog(u, null, 'hapus_pengguna', p.username);
     return true;
   }),
+
+  templateDaftar: () => daftarTemplate(false).map((t) => Object.assign(templatePublik(t), {
+    aktif: t.aktif, file_id: t.file_id, diubah_at: t.diubah_at, isian_semua: t.isian,
+  })),
+  /**
+   * Simpan template: data { id?, nama, jenis_id, aktif, isian?:[...], file_base64?, file_nama? }.
+   * File .docx baru → penanda [..] dibaca ulang; pengaturan isian lama dipertahankan bila kuncinya sama.
+   */
+  templateSimpan: (r, u) => {
+    const d = r.data || {};
+    const nama = String(d.nama || '').trim().slice(0, 150);
+    if (!nama) throw galat('Isi nama format surat.');
+    const jenisId = Number(d.jenis_id) || '';
+    if (jenisId) jenisById(jenisId);
+    let blob = null, penanda = null;
+    if (d.file_base64) {
+      if (!/\.docx$/i.test(String(d.file_nama || ''))) throw galat('Template harus berupa file Word .docx.');
+      blob = Utilities.newBlob(Utilities.base64Decode(String(d.file_base64)), MIME_DOCX, String(d.file_nama));
+      penanda = daftarPenandaDocx(blob);
+      if (!penanda.length) throw galat('Tidak ada penanda [ ... ] di dalam template. Tulis isian yang perlu diganti di dalam kurung siku, mis. [NAMA DOSEN].');
+    }
+    return denganKunci(() => {
+      const T = new Tabel('Template');
+      const lama = Number(d.id) ? T.semua().find((x) => x.id === Number(d.id)) : null;
+      if (Number(d.id) && !lama) throw galat('Template tidak ditemukan.');
+      if (!lama && !blob) throw galat('Unggah file template (.docx).');
+      const fileId = blob ? folderAplikasi('Template').createFile(blob).getId() : '';
+      let isian = lama ? bacaIsianTemplate(lama.isian) : [];
+      if (penanda) {
+        const sebelum = {};
+        isian.forEach((f) => { sebelum[f.kunci] = f; });
+        isian = penanda.map((k) => sebelum[k] || aturIsianAwal(k));
+      }
+      if (Array.isArray(d.isian)) { // pengaturan isian dari admin
+        const atur = {};
+        d.isian.forEach((f) => { atur[String(f.kunci)] = f; });
+        isian = isian.map((f) => {
+          const a = atur[f.kunci];
+          if (!a) return f;
+          const tipe = ['teks', 'panjang', 'pilihan', 'otomatis'].indexOf(a.tipe) >= 0 ? a.tipe : f.tipe;
+          return Object.assign({}, f, {
+            label: String(a.label || f.label).trim().slice(0, 100) || f.label,
+            tipe: tipe === 'otomatis' && !ISIAN_OTOMATIS[f.kunci] ? 'teks' : tipe,
+            otomatis: tipe === 'otomatis' && !!ISIAN_OTOMATIS[f.kunci],
+            pilihan: String(a.pilihan || '').split('/').map((x) => x.trim()).filter(String).slice(0, 20),
+          });
+        });
+      }
+      if (lama && fileId && lama.file_id) { try { DriveApp.getFileById(lama.file_id).setTrashed(true); } catch (e) { /* abaikan */ } }
+      const isi = { nama: nama, jenis_id: jenisId, aktif: d.aktif === false ? 0 : 1, isian: JSON.stringify(isian), diubah_at: sekarang() };
+      if (fileId) isi.file_id = fileId;
+      const t = lama ? Object.assign(lama, isi) : Object.assign(isi, {});
+      if (lama) T.ubah(t); else T.tambah(t);
+      catatLog(u, null, 'template', nama);
+      return { id: t.id };
+    });
+  },
+  templateUnduh: (r) => {
+    const t = daftarTemplate(false).find((x) => x.id === Number(r.id));
+    if (!t) throw galat('Template tidak ditemukan.');
+    const b = DriveApp.getFileById(t.file_id).getBlob();
+    return { nama_file: t.nama + '.docx', base64: Utilities.base64Encode(b.getBytes()) };
+  },
 
   liburDaftar: (r) => {
     const tahun = Number(r.tahun) || Number(hariIni().slice(0, 4));
@@ -1089,6 +1188,166 @@ function formatNomor(nomorUrut, sisipan, kodeJenis, tahun) {
 // ============================================================================
 //  DATA & UTILITAS
 // ============================================================================
+// ---------------------------------------------------------------- TEMPLATE SURAT (.docx)
+// Template berupa file Word dengan penanda dalam kurung siku, mis. [NAMA DOSEN DAN GELAR].
+// Saat dokumen dibuat, penanda diganti isian langsung di dalam XML Word sehingga tata letak,
+// kop & gaya huruf tetap persis seperti template; stabilo pada penanda ikut dihapus.
+const MIME_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+/** Penanda yang terisi otomatis dari data surat. */
+const ISIAN_OTOMATIS = {
+  'NOMOR': (s, slot) => slot.nomor_urut ? slot.nomor_urut + (slot.sisipan ? '.' + slot.sisipan : '') : '',
+  'NOMOR URUT': (s, slot) => slot.nomor_urut ? slot.nomor_urut + (slot.sisipan ? '.' + slot.sisipan : '') : '',
+  'NOMOR SURAT': (s) => s.nomor_surat,
+  'NO SURAT': (s) => s.nomor_surat,
+  'TAHUN': (s, slot) => String(slot.tahun || String(s.tanggal_surat).slice(0, 4)),
+  'TANGGAL SURAT': (s) => tglPanjang(s.tanggal_surat),
+  'TANGGAL': (s) => tglPanjang(s.tanggal_surat),
+  'NAMA PRODI': (s) => s.prodi,
+  'PRODI': (s) => s.prodi,
+  'PROGRAM STUDI': (s) => s.prodi,
+  'KEPERLUAN': (s) => s.keperluan,
+  'PERIHAL': (s) => s.keperluan,
+  'TUJUAN': (s) => s.tujuan,
+  'KEPADA': (s) => s.tujuan,
+  'ATAS NAMA': (s) => s.atas_nama,
+  'NAMA PEMOHON': (s) => s.nama_pemohon,
+  'KODE JENIS': (s) => s.kode_jenis,
+  'JENIS SURAT': (s) => s.kode_jenis,
+};
+function kunciPenanda(t) { return String(t).replace(/\s+/g, ' ').trim().toUpperCase(); }
+const SINGKATAN = ['NIDN', 'NIDK', 'NIP', 'NIM', 'NIK', 'NUPTK', 'HAKI', 'PKM', 'KKN', 'TA', 'S1', 'S2', 'S3', 'FT', 'UNIROW', 'SK', 'ST', 'RT', 'RW', 'PT'];
+const KATA_KECIL = ['dan', 'atau', 'di', 'ke', 'dari', 'untuk', 'yang', 'pada', 'dengan'];
+function judulLabel(k) {
+  return k.split(/(\s+|\/|\(|\))/).map((w, i) => {
+    if (SINGKATAN.indexOf(w) >= 0) return w;
+    const l = w.toLowerCase();
+    if (i > 0 && KATA_KECIL.indexOf(l) >= 0) return l;
+    return l.charAt(0).toUpperCase() + l.slice(1);
+  }).join('');
+}
+/** Pengaturan awal satu isian berdasarkan nama penandanya. */
+function aturIsianAwal(k) {
+  if (ISIAN_OTOMATIS[k]) return { kunci: k, label: judulLabel(k), tipe: 'otomatis', otomatis: true, pilihan: [] };
+  const bagian = k.split('/').map((x) => x.trim()).filter(String);
+  const pilihan = bagian.length >= 2 && bagian.length <= 6 && bagian.every((x) => x.length <= 25) && !/^(JUDUL|NAMA|ALAMAT|TEMPAT|URAIAN|DAFTAR)/.test(k);
+  const panjang = /DAFTAR|ANGGOTA|URAIAN|RINCIAN|DESKRIPSI/.test(k);
+  return { kunci: k, label: judulLabel(k), tipe: pilihan ? 'pilihan' : panjang ? 'panjang' : 'teks', otomatis: false, pilihan: pilihan ? bagian : [] };
+}
+function bacaIsianTemplate(json) { try { return JSON.parse(json || '[]'); } catch (e) { return []; } }
+function daftarTemplate(aktifSaja) {
+  let rows = [];
+  try { rows = new Tabel('Template').semua(); } catch (e) { rows = []; }
+  return rows.filter((t) => !aktifSaja || t.aktif === 1).map((t) => Object.assign({}, t, { isian: bacaIsianTemplate(t.isian) }))
+    .sort((a, b) => cmp(a.nama, b.nama));
+}
+function templatePublik(t) {
+  return { id: t.id, nama: t.nama, jenis_id: t.jenis_id, isian: t.isian.filter((f) => !f.otomatis).map((f) => ({ kunci: f.kunci, label: f.label, tipe: f.tipe, pilihan: f.pilihan })) };
+}
+/** Hanya isian milik template (selain yang otomatis), dipangkas. */
+function bersihkanIsian(tpl, isian) {
+  const o = {};
+  const src = isian && typeof isian === 'object' ? isian : {};
+  tpl.isian.filter((f) => !f.otomatis).forEach((f) => { o[f.kunci] = String(src[f.kunci] || '').trim().slice(0, 3000); });
+  return o;
+}
+/** Nilai semua penanda untuk satu surat. */
+function nilaiPenanda(tpl, s, slot, nilai) {
+  const o = {};
+  tpl.isian.forEach((f) => { o[f.kunci] = f.otomatis && ISIAN_OTOMATIS[f.kunci] ? String(ISIAN_OTOMATIS[f.kunci](s, slot) || '') : String(nilai[f.kunci] || ''); });
+  return o;
+}
+
+function xmlTeks(x) { return x.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (m, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&'); }
+function xmlEsc(x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+/**
+ * Ganti penanda [..] di satu bagian XML Word. Penanda boleh terpecah ke beberapa "run".
+ * @param nilai objek {KUNCI: teks}; penanda yang tidak ada di objek dibiarkan.
+ * @return {xml, penanda:[kunci...]}
+ */
+function gantiPenandaXml(xml, nilai) {
+  const re = /<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<\/w:p>/g;
+  const node = [];
+  let m, para = 0;
+  while ((m = re.exec(xml))) {
+    if (m[0] === '</w:p>') { para++; continue; }
+    node.push({ awal: m.index, akhir: m.index + m[0].length, teks: xmlTeks(m[1]), para: para });
+  }
+  const ditemukan = [];
+  const perPara = {};
+  node.forEach((n) => { (perPara[n.para] = perPara[n.para] || []).push(n); });
+  Object.keys(perPara).forEach((pk) => {
+    const ns = perPara[pk];
+    let gabung = '';
+    ns.forEach((n) => { n.mulai = gabung.length; gabung += n.teks; });
+    const cocok = [];
+    const rp = /\[([^\[\]]{1,120})\]/g;
+    let c;
+    while ((c = rp.exec(gabung))) cocok.push({ awal: c.index, akhir: c.index + c[0].length, kunci: kunciPenanda(c[1]) });
+    cocok.forEach((c2) => { if (ditemukan.indexOf(c2.kunci) < 0) ditemukan.push(c2.kunci); });
+    cocok.reverse().forEach((c2) => {
+      if (!nilai || !(c2.kunci in nilai)) return;
+      const kena = ns.filter((n) => n.mulai < c2.akhir && n.mulai + n.teks.length > c2.awal);
+      kena.forEach((n, i) => {
+        const a = Math.max(0, c2.awal - n.mulai), b = Math.min(n.teks.length, c2.akhir - n.mulai);
+        n.teks = n.teks.slice(0, a) + (i === 0 ? String(nilai[c2.kunci]) : '') + n.teks.slice(b);
+        n.ubah = true;
+      });
+      // geser posisi node sesudahnya tidak perlu: penanda diproses dari belakang
+    });
+  });
+  if (!nilai) return { xml: xml, penanda: ditemukan };
+  let out = '', pos = 0;
+  node.forEach((n) => {
+    let seg = xml.slice(pos, n.awal);
+    if (n.ubah) {
+      const rs = Math.max(seg.lastIndexOf('<w:r>'), seg.lastIndexOf('<w:r '));
+      if (rs >= 0) seg = seg.slice(0, rs) + seg.slice(rs).replace(/<w:highlight [^>]*\/>/g, '');
+      out += seg + '<w:t xml:space="preserve">' + xmlEsc(n.teks).split('\n').join('</w:t><w:br/><w:t xml:space="preserve">') + '</w:t>';
+    } else out += seg + xml.slice(n.awal, n.akhir);
+    pos = n.akhir;
+  });
+  return { xml: out + xml.slice(pos), penanda: ditemukan };
+}
+function bagianTeksDocx(nama) { return /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(nama); }
+/** Daftar penanda di template (urut kemunculan). */
+function daftarPenandaDocx(blob) {
+  const semua = [];
+  let isi;
+  try { isi = Utilities.unzip(blob); } catch (e) { throw galat('File bukan dokumen Word (.docx) yang valid.'); }
+  if (!isi.some((b) => b.getName() === 'word/document.xml')) throw galat('File bukan dokumen Word (.docx) yang valid.');
+  isi.filter((b) => bagianTeksDocx(b.getName())).forEach((b) => {
+    gantiPenandaXml(b.getDataAsString('UTF-8'), null).penanda.forEach((k) => { if (semua.indexOf(k) < 0) semua.push(k); });
+  });
+  return semua;
+}
+/** Isi template .docx → blob .docx baru. */
+function isiDocx(blob, nilai) {
+  const isi = Utilities.unzip(blob).map((b) => {
+    if (!bagianTeksDocx(b.getName())) return b;
+    return Utilities.newBlob(gantiPenandaXml(b.getDataAsString('UTF-8'), nilai).xml, 'application/xml', b.getName());
+  });
+  return Utilities.zip(isi, 'surat.docx').setContentType(MIME_DOCX);
+}
+/** Jalankan SEKALI dari editor Apps Script untuk memberi izin Google Drive (arsip & template surat). */
+function izinkanDrive() {
+  const f = folderAplikasi('Template');
+  folderAplikasi('Arsip Surat');
+  return 'Izin Google Drive aktif. Template & arsip surat disimpan di folder "Penomoran Surat FT" (' + f.getUrl() + ').';
+}
+/** Folder aplikasi di Google Drive pemilik skrip ("Penomoran Surat FT/<sub>"). */
+function folderAplikasi(sub) {
+  const ambil = (kunci, buat) => {
+    const id = pengaturan(kunci, '');
+    if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) { /* buat ulang */ } }
+    const f = buat();
+    setPengaturan(kunci, f.getId());
+    return f;
+  };
+  const induk = ambil('folder_drive', () => DriveApp.createFolder('Penomoran Surat FT'));
+  return ambil('folder_drive_' + sub.toLowerCase().replace(/\s+/g, '_'), () => induk.createFolder(sub));
+}
+
 // ---------------------------------------------------------------- KECEPATAN
 // Setiap permintaan ke Web App berjalan di runtime baru; membaca Sheet adalah bagian paling lambat.
 // Karena itu: (1) spreadsheet, sheet & isi tabel dibaca SEKALI per permintaan (_mem), dan
@@ -1096,9 +1355,9 @@ function formatNomor(nomorUrut, sisipan, kodeJenis, tahun) {
 // permintaan seperti "info" tidak perlu membuka spreadsheet sama sekali.
 let _mem = {};
 function mulaiPermintaan() { _mem = {}; _pengaturan = null; }
-const TABEL_DICACHE = { JenisSurat: true, TanggalMerah: true };
+const TABEL_DICACHE = { JenisSurat: true, TanggalMerah: true, Template: true };
 const CACHE_DATA_DETIK = 600; // perubahan manual di Sheet (JenisSurat/Pengaturan) terlihat paling lambat 10 menit
-function hapusCacheData() { CacheService.getScriptCache().removeAll(['data_JenisSurat', 'data_Pengaturan', 'data_TanggalMerah']); if (_mem) _mem.libur = null; }
+function hapusCacheData() { CacheService.getScriptCache().removeAll(['data_JenisSurat', 'data_Pengaturan', 'data_TanggalMerah', 'data_Template']); if (_mem) _mem.libur = null; }
 function ss() { return _mem.ss || (_mem.ss = SpreadsheetApp.getActiveSpreadsheet()); }
 function sheet(nama) {
   _mem.sheet = _mem.sheet || {};
@@ -1329,6 +1588,13 @@ function validasiSurat(d, publik) {
   }
   if (!v.keperluan) g.push('Keperluan / perihal surat wajib diisi.');
   Object.keys(v).forEach((k) => { if (String(v[k]).length > 500) g.push('Isian "' + k + '" terlalu panjang.'); });
+  // Format surat (template) & isiannya — opsional.
+  if ('template_id' in d) {
+    const tpl = Number(d.template_id) ? daftarTemplate(true).find((t) => t.id === Number(d.template_id)) : null;
+    if (Number(d.template_id) && !tpl) g.push('Format surat tidak ditemukan atau sudah tidak aktif.');
+    v.isian = tpl ? JSON.stringify({ template_id: tpl.id, nilai: bersihkanIsian(tpl, d.isian) }) : '';
+    if (tpl && tpl.jenis_id && publik) { v.jenis_id = tpl.jenis_id; v.jenis_saran = 'Dari format surat "' + tpl.nama + '".'; }
+  }
   if (g.length) throw galat(g.join(' '));
   return v;
 }
