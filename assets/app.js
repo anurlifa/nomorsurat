@@ -18,7 +18,7 @@ function hariIniLokal() {
 
 // Aksi yang hanya membaca data. Aksi lain (menyimpan/mengubah) menghapus salinan halaman di browser
 // agar setelah menyimpan, halaman berikutnya selalu memuat data terbaru.
-const AKSI_BACA = ['info', 'cek', 'saya', 'dasbor', 'daftarSurat', 'detailSurat', 'agenda', 'peta', 'tebakJenis', 'jenisDaftar', 'penggunaDaftar', 'pengaturanAmbil'];
+const AKSI_BACA = ['info', 'cek', 'saya', 'dasbor', 'daftarSurat', 'detailSurat', 'agenda', 'peta', 'tebakJenis', 'jenisDaftar', 'penggunaDaftar', 'pengaturanAmbil', 'nomorKosong', 'liburDaftar'];
 
 async function api(aksi, data = {}) {
   const url = window.API_URL || '';

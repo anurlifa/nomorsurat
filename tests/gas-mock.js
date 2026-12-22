@@ -104,6 +104,19 @@ function buatKonteks(opsi = {}) {
       remove: (k) => { catat('Cache.remove'); cache.delete(k); },
       removeAll: (ks) => { catat('Cache.removeAll'); ks.forEach((k) => cache.delete(k)); },
     }) },
+    Session: { getScriptTimeZone: () => 'Asia/Jakarta' },
+    Logger: { log: () => {} },
+    // Kalender libur tiruan: opsi.libur = [{ tanggal, nama, ket }] (ket mis. 'Public holiday' / 'Observance')
+    CalendarApp: {
+      getCalendarById: (id) => (opsi.kalenderGagal ? (() => { throw new Error('Izin kalender belum diberikan'); })() : {
+        getEvents: (a, b) => (opsi.libur || []).map((x) => {
+          const d = new RealDate(x.tanggal + 'T00:00:00+07:00'), e = new RealDate(d.getTime() + 86400000 * (x.hari || 1));
+          return { isAllDayEvent: () => true, getAllDayStartDate: () => d, getAllDayEndDate: () => e, getStartTime: () => d,
+            getTitle: () => (/^id\./.test(id) ? (x.namaId || x.nama) : x.nama), getDescription: () => x.ket || 'Public holiday' };
+        }).filter((ev) => ev.getAllDayEndDate() > a && ev.getAllDayStartDate() < b),
+      }),
+      subscribeToCalendar: () => null,
+    },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => { catat('Props.get'); return cache.get('prop_' + k) || null; },
       setProperty: (k, v) => { catat('Props.set'); cache.set('prop_' + k, String(v)); } }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ setMimeType() { return this; }, getContent: () => s }) },

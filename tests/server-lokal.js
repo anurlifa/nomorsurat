@@ -6,7 +6,12 @@ const path = require('path');
 const { buatKonteks } = require('./gas-mock');
 
 const port = Number(process.argv[2] || 8100);
-const k = buatKonteks({ sekarang: process.argv[3] || null });
+// Contoh tanggal merah untuk mencoba lokal (di server asli diambil dari Google Calendar).
+const k = buatKonteks({ sekarang: process.argv[3] || null, libur: [
+  { tanggal: '2026-12-24', nama: 'Christmas Eve', namaId: 'Cuti Bersama Hari Raya Natal', ket: 'Public holiday' },
+  { tanggal: '2026-12-25', nama: 'Christmas Day', namaId: 'Hari Raya Natal', ket: 'Public holiday' },
+  { tanggal: '2026-12-22', nama: "Mother's Day", namaId: 'Hari Ibu', ket: 'Observance' },
+] });
 k.api.pasang();
 const akar = path.join(__dirname, '..');
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };

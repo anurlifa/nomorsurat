@@ -126,7 +126,7 @@ cek('ditolak + catatan', [P({ aksi: 'cek', kode: kode2 }).status, P({ aksi: 'cek
 
 // --- agenda, peta, pengguna ---
 cek('agenda terurut', A('agenda', { tahun: 2026, bulan: 8 }).rows.slice(0, 3).map((r) => no(r.nomor_surat)), ['100', '101', '102']);
-cek('peta Agustus ada cadangan', A('peta', { tahun: 2026, bulan: 8 }).some((x) => x.status === 'cadangan'), true);
+cek('peta Agustus ada cadangan', A('peta', { tahun: 2026, bulan: 8 }).nomor.some((x) => x.status === 'cadangan'), true);
 A('penggunaTambah', { data: { username: 'dekan', nama: 'Dekan FT', peran: 'dekan', password: 'rahasia123' } });
 const tDekan = P({ aksi: 'login', username: 'dekan', password: 'rahasia123' }).token;
 cek('dekan tidak bisa buka pengaturan', coba({ aksi: 'pengaturanAmbil', token: tDekan }).ok, false);
@@ -137,7 +137,7 @@ cek('isian rumus tidak dieksekusi', (P({ aksi: 'ajukan', data: Object.assign(isi
 A('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 3, cadangan_sabtu: 2, cadangan_minggu: 0, izinkan_sisipan: true, izinkan_besok: true, tahun: [] } });
 cek('pengaturan tersimpan', [A('pengaturanAmbil').cadangan_sabtu, A('pengaturanAmbil').cadangan_minggu], ['2', '0']);
 hari('2026-12-21'); // Senin: tutup 15 (sudah ada nomor), 16–18 Sel–Jum, 19 Sab, 20 Min
-const peta = A('peta', { tahun: 2026, bulan: 12 });
+const peta = A('peta', { tahun: 2026, bulan: 12 }).nomor;
 const jml = (t) => peta.filter((x) => x.tanggal === t && x.status === 'cadangan').length;
 cek('cadangan Jumat 3, Sabtu 2, Minggu 0', [jml('2026-12-18'), jml('2026-12-19'), jml('2026-12-20')], [3, 2, 0]);
 
@@ -234,7 +234,7 @@ cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
   cek('turunkan ke 5950 diterima', atur(5950).ok, true);
   cek('tanggal mulai tidak berubah', th().mulai, '2026-12-15');
   cek('nomor awal tersimpan', th().nomor_awal, 5950);
-  const petaDes = An('peta', { tahun: 2026, bulan: 12 });
+  const petaDes = An('peta', { tahun: 2026, bulan: 12 }).nomor;
   cek('5950–5978 jadi cadangan 15 Des', petaDes.filter((x) => x.tanggal === '2026-12-15' && x.status === 'cadangan').length, 29 + 3);
   cek('mundur 15 Des memakai nomor sela', bn('2026-12-15'), '5950');
   cek('nomor hari ini tetap lanjut', bn('2026-12-16'), '5983');
@@ -242,16 +242,16 @@ cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
   // 5930–5949 (20 nomor) dibagi: 10,11,12 Des (Kam, Jum, Sab) masing-masing 3, 13 Des (Minggu) 0, 14 Des 3 → 12; sisa 8 pada 15 Des.
   cek('mulai lebih awal + nomor turun diterima', atur(5930, '2026-12-10').ok, true);
   cek('tanggal mulai berubah', [th().mulai, th().nomor_awal], ['2026-12-10', 5930]);
-  const pd = An('peta', { tahun: 2026, bulan: 12 });
+  const pd = An('peta', { tahun: 2026, bulan: 12 }).nomor;
   const perTgl = (tg) => pd.filter((x) => x.tanggal === tg).map((x) => x.nomor);
   cek('cadangan 10 Des', perTgl('2026-12-10'), ['5930', '5931', '5932']);
   cek('cadangan 13 Des (Minggu) kosong', perTgl('2026-12-13'), []);
   cek('cadangan 14 Des', perTgl('2026-12-14'), ['5939', '5940', '5941']);
   cek('sisa pada 15 Des', perTgl('2026-12-15').slice(0, 2), ['5942', '5943']);
   cek('mundur 11 Des memakai nomor tgl tsb', bn('2026-12-11'), '5933');
-  cek('peta memuat keterangan surat', (() => { const x = An('peta', { tahun: 2026, bulan: 12 }).find((y) => y.nomor === '5933'); return [x.surat.keperluan, x.surat.nama_pemohon, !!x.surat.nomor_surat]; })(),
+  cek('peta memuat keterangan surat', (() => { const x = An('peta', { tahun: 2026, bulan: 12 }).nomor.find((y) => y.nomor === '5933'); return [x.surat.keperluan, x.surat.nama_pemohon, !!x.surat.nomor_surat]; })(),
     [isi('2026-12-11').keperluan, isi('2026-12-11').nama_pemohon, true]);
-  cek('peta cadangan tanpa keterangan', An('peta', { tahun: 2026, bulan: 12 }).find((y) => y.nomor === '5934').surat, null);
+  cek('peta cadangan tanpa keterangan', An('peta', { tahun: 2026, bulan: 12 }).nomor.find((y) => y.nomor === '5934').surat, null);
   cek('mulai beda tahun ditolak', atur(5920, '2025-12-31').ok, false);
   cek('turunkan lagi ke 5900', atur(5900, '2026-12-10').ok, true);
   cek('turunkan ke 0 ditolak', atur(0).ok, false);
@@ -303,7 +303,7 @@ cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
   cek('permohonan lain tetap', Pr({ aksi: 'cek', kode: kodeMenunggu }).status, 'menunggu');
   const ok = Ar('simpanSurat', { id: s1.id, data: isi('2026-12-16'), setujui: true });
   cek('disetujui ulang dengan nomor baru', ok.nomor_surat.split('/')[0] >= '5900', true);
-  const petaR = Ar('peta', { tahun: 2026, bulan: 12 });
+  const petaR = Ar('peta', { tahun: 2026, bulan: 12 }).nomor;
   cek('cadangan dibuat ulang mulai 1 Des', petaR[0].nomor + '@' + petaR[0].tanggal, '5900@2026-12-01');
   const sl = kr.spreadsheet.getSheetByName('SlotNomor')._data().slice(1).filter((x) => x[0] !== '' && x[0] !== undefined);
   cek('tidak ada nomor lama tersisa', sl.every((x) => Number(x[2]) >= 5900), true);
@@ -316,6 +316,106 @@ cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
   cek('id surat tidak dipakai ulang', baru.id > s2.id && baru.id > s1.id, true);
   cek('nomor mulai dari awal baru', Number(baru.nomor_surat.split('/')[0]) > 100, true);
   cek('detail surat baru tanpa riwayat lama', Ar('detailSurat', { id: baru.id }).log.every((l) => !/permohonan_baru/.test(l.aksi)), true);
+}
+
+// --- nomor manual, nomor dibatalkan dipakai ulang, tanggal merah ---
+{
+  const libur = [
+    { tanggal: '2026-12-24', nama: 'Christmas Eve', namaId: 'Cuti Bersama Natal', ket: 'Public holiday' },
+    { tanggal: '2026-12-25', nama: 'Christmas Day', namaId: 'Hari Raya Natal', ket: 'Public holiday' },
+    { tanggal: '2026-12-22', nama: "Mother's Day", namaId: 'Hari Ibu', ket: 'Observance' },
+    { tanggal: '2027-01-01', nama: "New Year's Day", namaId: 'Tahun Baru Masehi', ket: 'Public holiday' },
+  ];
+  const km = buatKonteks({ sekarang: '2026-12-21', libur }); km.api.pasang();
+  const Pm = (b) => { const r = km.panggil(b); if (!r.ok) throw new Error(b.aksi + ': ' + r.galat); return r.data; };
+  const tm = Pm({ aksi: 'login', username: 'admin', password: 'admin123' }).token;
+  const Am = (aksi, x = {}) => Pm(Object.assign({ aksi, token: tm }, x));
+  const Gm = (aksi, x = {}) => km.panggil(Object.assign({ aksi, token: tm }, x));
+  Am('pengaturanSimpan', { data: { kode_universitas: '071073', kode_fakultas: 'FT', cadangan_hari_kerja: 2, cadangan_sabtu: 2, cadangan_minggu: 0, izinkan_sisipan: true, izinkan_besok: true,
+    tahun: [{ tahun: 2026, mulai: '2026-12-21', nomor_awal: 100 }, { tahun: 2027, mulai: '2027-01-01', nomor_awal: 1 }] } });
+  const jn = Pm({ aksi: 'info' }).jenis;
+  const data = (tgl, kode, extra = {}) => Object.assign(isi(tgl), { jenis_id: jn.find((j) => j.kode === kode).id }, extra);
+  const no = (x) => x.nomor_surat.split('/')[0];
+
+  // tanggal merah dari Google Calendar (pasang sudah mencoba sinkron tahun berjalan)
+  const ld = Am('liburDaftar', { tahun: 2026 });
+  cek('tanggal merah tersinkron (nama Indonesia)', ld.rows.map((x) => x.tanggal + ':' + x.nama + ':' + x.aktif),
+    ['2026-12-22:Hari Ibu:0', '2026-12-24:Cuti Bersama Natal:1', '2026-12-25:Hari Raya Natal:1']);
+  cek('sinkron tahun depan', Am('liburSinkron', { tahun: 2027 }).libur, 1);
+
+  // nomor dibatalkan hari ini dipakai lagi oleh surat berikutnya (jenis lain)
+  const a1 = Am('buatLangsung', { data: data('2026-12-21', 'UD') });
+  const a2 = Am('buatLangsung', { data: data('2026-12-21', 'UD') });
+  cek('nomor awal hari ini', [no(a1), no(a2)], ['100', '101']);
+  Am('batalkan', { id: a1.id });
+  const a3 = Am('buatLangsung', { data: data('2026-12-21', 'KL') });
+  cek('nomor dibatalkan dipakai lagi (jenis berbeda)', a3.nomor_surat, '100/071073/FT/KL/2026');
+  const a4 = Am('buatLangsung', { data: data('2026-12-21', 'UD') });
+  cek('lalu lanjut nomor berikutnya', no(a4), '102');
+
+  // hari berganti: 21 Des ditutup (2 cadangan), 22 Des (Hari Ibu = peringatan, bukan libur) tetap dapat cadangan
+  km.jam.sekarang = '2026-12-23';
+  const pt = Am('peta', { tahun: 2026, bulan: 12 });
+  const per = (tg) => pt.nomor.filter((x) => x.tanggal === tg).map((x) => x.nomor + (x.status === 'cadangan' ? 'c' : ''));
+  cek('cadangan 21 Des', per('2026-12-21'), ['100', '101', '102', '103c', '104c']);
+  cek('cadangan 22 Des (peringatan, bukan libur)', per('2026-12-22'), ['105c', '106c']);
+  cek('peta memuat tanggal merah bulan ini', pt.libur.map((x) => x.tanggal), ['2026-12-24', '2026-12-25']);
+  cek('batas tanggal melewati tanggal merah', Pm({ aksi: 'info' }).batas_tanggal, '2026-12-26');
+  km.jam.sekarang = '2026-12-28';
+  const pt2 = Am('peta', { tahun: 2026, bulan: 12 }).nomor;
+  cek('tanggal merah tanpa cadangan', [pt2.filter((x) => x.tanggal === '2026-12-24').length, pt2.filter((x) => x.tanggal === '2026-12-25').length,
+    pt2.filter((x) => x.tanggal === '2026-12-26').length, pt2.filter((x) => x.tanggal === '2026-12-23').length], [0, 0, 2, 2]);
+
+  // nomor manual
+  Am('batalkan', { id: a2.id });
+  const ks = Am('nomorKosong', { tahun: 2026 });
+  cek('nomor bekas dibatalkan tercatat', ks.kosong.find((x) => x.nomor === '101').catatan, 'bekas ' + a2.nomor_surat);
+  const m1 = Am('buatLangsung', { data: data('2026-12-28', 'SP', { nomor_manual: '101' }) });
+  cek('manual: nomor bekas dibatalkan tgl lain dipakai', m1.nomor_surat, '101/071073/FT/SP/2026');
+  cek('manual: nomor terpakai ditolak', /sudah dipakai/.test(Gm('buatLangsung', { data: data('2026-12-28', 'UD', { nomor_manual: '100' }) }).galat), true);
+  cek('manual: format salah ditolak', Gm('buatLangsung', { data: data('2026-12-28', 'UD', { nomor_manual: '12a' }) }).ok, false);
+  const terakhir = Am('nomorKosong', { tahun: 2026 }).terakhir;
+  const m2 = Am('buatLangsung', { data: data('2026-12-28', 'UD', { nomor_manual: String(terakhir + 5) }) });
+  cek('manual: nomor baru di atas terakhir', no(m2), String(terakhir + 5));
+  const k2 = Am('nomorKosong', { tahun: 2026 }).kosong.map((x) => x.nomor);
+  cek('manual: nomor sela menjadi kosong', [1, 2, 3, 4].every((i) => k2.indexOf(String(terakhir + i)) >= 0), true);
+  const m3 = Am('buatLangsung', { data: data('2026-12-28', 'UD') });
+  cek('otomatis sesudahnya memakai nomor kosong hari ini', no(m3), String(terakhir + 1));
+  const m4 = Am('buatLangsung', { data: data('2026-12-28', 'UD', { nomor_manual: '101.1' }) });
+  cek('manual: nomor sisipan', no(m4), '101.1');
+  cek('manual: jarak terlalu jauh ditolak', /terlalu jauh/.test(Gm('buatLangsung', { data: data('2026-12-28', 'UD', { nomor_manual: '99999' }) }).galat), true);
+  // permohonan disetujui dengan nomor manual
+  const kodeP = Pm({ aksi: 'ajukan', data: Object.assign(isi('2026-12-28'), { jenis_id: '' }) }).kode_lacak;
+  const idP = Am('daftarSurat', { status: 'menunggu' }).find((x) => x.kode_lacak === kodeP).id;
+  const kos = Am('nomorKosong', { tahun: 2026 }).kosong[0].nomor;
+  const sp = Am('simpanSurat', { id: idP, data: data('2026-12-28', 'UD', { nomor_manual: kos }), setujui: true });
+  cek('setujui dengan nomor manual', no(sp), kos);
+  // ganti nomor
+  const tujuanGanti = Am('nomorKosong', { tahun: 2026 }).kosong[0].nomor;
+  const g = Am('gantiNomor', { id: m4.id, nomor_manual: tujuanGanti });
+  cek('ganti nomor', no(g), tujuanGanti);
+  cek('nomor lama (sisipan) jadi kosong & dapat dipakai', Am('nomorKosong', { tahun: 2026 }).kosong.some((x) => x.nomor === '101.1'), true);
+  cek('ganti ke nomor terpakai ditolak', Gm('gantiNomor', { id: g.id, nomor_manual: '100' }).ok, false);
+  const m5 = Am('buatLangsung', { data: data('2026-12-28', 'UD', { nomor_manual: '101.1' }) });
+  cek('sisipan bekas dipakai lagi', no(m5), '101.1');
+  const semuaSlot = km.spreadsheet.getSheetByName('SlotNomor')._data().slice(1).filter((x) => x[0] !== '').map((x) => x[1] + '-' + x[2] + '.' + x[3]);
+  cek('tidak ada nomor ganda', semuaSlot.length, new Set(semuaSlot).size);
+
+  // tanggal merah manual & nonaktif
+  Am('liburSimpan', { tanggal: '2026-12-31', nama: 'Libur fakultas' });
+  const ld2 = Am('liburDaftar', { tahun: 2026 }).rows;
+  cek('tambah tanggal merah manual', ld2.some((x) => x.tanggal === '2026-12-31' && x.sumber === 'manual' && x.aktif === 1), true);
+  const natal = ld2.find((x) => x.tanggal === '2026-12-24');
+  Am('liburSimpan', { tanggal: natal.tanggal, baris: natal.baris, aktif: false });
+  cek('nonaktifkan tanggal merah', Am('peta', { tahun: 2026, bulan: 12 }).libur.map((x) => x.tanggal), ['2026-12-25', '2026-12-31']);
+  cek('tanggal Google tidak bisa dihapus', Gm('liburSimpan', { tanggal: natal.tanggal, baris: natal.baris, hapus: true }).ok, false);
+  Am('liburSinkron', { tahun: 2026 });
+  cek('sinkron ulang mempertahankan status nonaktif & baris manual', Am('peta', { tahun: 2026, bulan: 12 }).libur.map((x) => x.tanggal), ['2026-12-25', '2026-12-31']);
+  cek('jenis surat tanpa kolom dipakai', 'dipakai' in Am('jenisDaftar')[0], false);
+  const kg = buatKonteks({ sekarang: '2026-12-21', kalenderGagal: true }); kg.api.pasang();
+  const tg = kg.panggil({ aksi: 'login', username: 'admin', password: 'admin123' }).data.token;
+  cek('kalender belum diizinkan: pesan jelas', /izinkanKalender/.test(kg.panggil({ aksi: 'liburSinkron', token: tg, tahun: 2026 }).galat), true);
+  cek('kalender belum diizinkan: aplikasi tetap jalan', kg.panggil({ aksi: 'info' }).ok, true);
 }
 
 // --- penebak jenis di browser (assets/app.js) harus sama dengan di server ---

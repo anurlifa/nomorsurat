@@ -86,3 +86,12 @@ button[disabled]{opacity:.6;cursor:wait}
 .pilihan{border:1px solid var(--garis);border-radius:8px;padding:10px 14px;margin:10px 0}
 .pilihan legend{font-weight:600;font-size:.9rem;padding:0 6px}
 .pilihan .cek{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
+.chip-bekas{border-style:solid;border-color:#f59e0b;color:#92400e;background:#fffbeb}
+button.chip{cursor:pointer;font-family:ui-monospace,Consolas,monospace;font-size:.85rem}
+button.chip:hover{border-color:var(--utama);color:var(--utama)}
+.hari-libur .peta-tgl{color:#b91c1c}
+.tanda-libur{display:inline-block;background:#fee2e2;color:#b91c1c;border-radius:6px;padding:2px 8px;font-size:.85rem;font-weight:600}
+.nomor-manual{border:1px dashed var(--garis);border-radius:8px;padding:8px 12px;margin:10px 0}
+.nomor-manual summary{cursor:pointer;font-weight:600}
+.nomor-manual .daftar-kosong{margin-top:6px;display:flex;flex-direction:column;gap:6px}
+.libur-nonaktif td{color:var(--redup);text-decoration:line-through}

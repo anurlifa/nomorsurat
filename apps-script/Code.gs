@@ -28,10 +28,14 @@ const SKEMA = {
   Surat: ['id', 'kode_lacak', 'sumber', 'nama_pemohon', 'status_pemohon', 'kontak', 'prodi', 'tanggal_surat',
     'jenis_id', 'keperluan', 'tujuan', 'atas_nama', 'status', 'catatan_admin', 'nomor_surat', 'slot_id',
     'diproses_oleh', 'diproses_at', 'dibuat_at', 'jenis_saran'],
-  SlotNomor: ['id', 'tahun', 'nomor_urut', 'sisipan', 'tanggal', 'status', 'surat_id'],
+  SlotNomor: ['id', 'tahun', 'nomor_urut', 'sisipan', 'tanggal', 'status', 'surat_id', 'catatan'],
   Pengguna: ['id', 'username', 'nama', 'peran', 'salt', 'hash'],
   Log: ['waktu', 'pengguna', 'surat_id', 'aksi', 'detail'],
+  TanggalMerah: ['tanggal', 'nama', 'sumber', 'aktif'],
 };
+// Kalender publik Google "Hari libur di Indonesia" (dipakai untuk mengisi tab TanggalMerah).
+const KALENDER_LIBUR = 'en.indonesian#holiday@group.v.calendar.google.com';
+const KALENDER_LIBUR_ID = 'id.indonesian#holiday@group.v.calendar.google.com';
 const KOLOM_ANGKA = ['id', 'tahun', 'nomor_urut', 'surat_id', 'jenis_id', 'slot_id', 'urutan', 'aktif'];
 
 // Kode jenis surat resmi Fakultas Teknik: [kode, uraian, contoh penggunaan, bidang]
@@ -168,8 +172,90 @@ function pasang() {
     const salt = Utilities.getUuid();
     U.tambah({ username: 'admin', nama: 'Admin Fakultas', peran: 'admin', salt: salt, hash: hashPassword('admin123', salt) });
   }
+  let libur = '';
+  try { libur = ' ' + sinkronTanggalMerah(Number(hariIni().slice(0, 4))).pesan; } catch (e) { libur = ' (Tanggal merah belum terisi: ' + e.message + ')'; }
   catatLog(null, null, 'pasang', 'Pemasangan / pembaruan struktur');
-  return 'Selesai. Login awal: admin / admin123 (segera ganti).';
+  return 'Selesai. Login awal: admin / admin123 (segera ganti).' + libur;
+}
+
+/**
+ * Jalankan SEKALI dari editor Apps Script (pilih fungsi ini lalu ▶ Jalankan) agar skrip
+ * mendapat izin membaca Google Calendar, lalu mengisi tanggal merah tahun ini & tahun depan.
+ */
+function izinkanKalender() {
+  mulaiPermintaan();
+  const t = Number(hariIni().slice(0, 4));
+  const hasil = [t, t + 1].map((th) => sinkronTanggalMerah(th).pesan);
+  Logger.log(hasil.join('\n'));
+  return hasil.join(' ');
+}
+
+/**
+ * Ambil tanggal merah satu tahun dari kalender libur Indonesia milik Google dan simpan ke tab
+ * TanggalMerah. Baris yang ditambahkan manual tidak diubah; status aktif/nonaktif baris Google
+ * yang sudah ada dipertahankan.
+ */
+function sinkronTanggalMerah(tahun) {
+  const ambil = (id) => {
+    let cal = CalendarApp.getCalendarById(id);
+    if (!cal) cal = CalendarApp.subscribeToCalendar(id, { hidden: true });
+    return cal.getEvents(new Date(tahun - 1, 11, 31), new Date(tahun + 1, 0, 2)); // sedikit dilebarkan; disaring per tanggal di bawah
+  };
+  const tz = Session.getScriptTimeZone();
+  const keTanggal = (d) => Utilities.formatDate(d, tz, 'yyyy-MM-dd');
+  const peristiwa = [];
+  ambil(KALENDER_LIBUR).forEach((e) => {
+    const mulai = keTanggal(e.isAllDayEvent() ? e.getAllDayStartDate() : e.getStartTime());
+    const akhir = e.isAllDayEvent() ? tambahHari(keTanggal(e.getAllDayEndDate()), -1) : mulai;
+    const ket = String(e.getTitle() || '') + ' ' + String(e.getDescription() || '');
+    // "Public holiday" & cuti bersama = tanggal merah; "Observance" (hari peringatan) tidak.
+    const libur = /public holiday|joint holiday|cuti bersama|collective leave|national holiday/i.test(ket) && !/observance/i.test(ket);
+    for (let d = mulai; d <= akhir; d = tambahHari(d, 1)) {
+      if (d.slice(0, 4) === String(tahun)) peristiwa.push({ tanggal: d, nama: String(e.getTitle()), aktif: libur ? 1 : 0 });
+    }
+  });
+  // Nama dalam bahasa Indonesia bila tersedia.
+  try {
+    const nama = {};
+    ambil(KALENDER_LIBUR_ID).forEach((e) => {
+      const d = keTanggal(e.isAllDayEvent() ? e.getAllDayStartDate() : e.getStartTime());
+      (nama[d] = nama[d] || []).push(String(e.getTitle()));
+    });
+    const dipakai = {};
+    peristiwa.forEach((x) => {
+      const daftar = nama[x.tanggal] || [];
+      const i = dipakai[x.tanggal] || 0;
+      if (daftar[i]) { x.nama = daftar[i]; dipakai[x.tanggal] = i + 1; }
+    });
+  } catch (e) { /* tetap pakai nama bahasa Inggris */ }
+
+  return denganKunci(() => {
+    const T = new Tabel('TanggalMerah');
+    const semua = T.semua();
+    const lama = {};
+    semua.filter((x) => x.sumber === 'google' && x.tanggal.slice(0, 4) === String(tahun)).forEach((x) => { lama[x.tanggal + '|' + x.nama] = x.aktif; });
+    const tersisa = semua.filter((x) => !(x.sumber === 'google' && x.tanggal.slice(0, 4) === String(tahun)));
+    const baru = peristiwa.map((x) => ({ tanggal: x.tanggal, nama: x.nama, sumber: 'google',
+      aktif: (x.tanggal + '|' + x.nama) in lama ? lama[x.tanggal + '|' + x.nama] : x.aktif }));
+    T.tulisUlang(tersisa.concat(baru).sort((a, b) => cmp(a.tanggal, b.tanggal)));
+    setPengaturan('libur_sinkron_' + tahun, sekarang());
+    const n = baru.filter((x) => x.aktif === 1).length;
+    return { tahun: tahun, jumlah: baru.length, libur: n, pesan: 'Tanggal merah ' + tahun + ': ' + n + ' hari libur dari ' + baru.length + ' tanggal di Google Calendar.' };
+  });
+}
+
+/** Tanggal merah aktif: { 'YYYY-MM-DD': 'nama' } untuk tahun tsb & tahun berikutnya. */
+function daftarLibur(tahun) {
+  _mem.libur = _mem.libur || {};
+  if (_mem.libur[tahun]) return _mem.libur[tahun];
+  const o = {};
+  let rows = [];
+  try { rows = new Tabel('TanggalMerah').semua(); } catch (e) { rows = []; } // sheet belum ada
+  rows.forEach((x) => {
+    const th = Number(String(x.tanggal).slice(0, 4));
+    if (x.aktif === 1 && (th === tahun || th === tahun + 1)) o[x.tanggal] = o[x.tanggal] ? o[x.tanggal] + ', ' + x.nama : x.nama;
+  });
+  return (_mem.libur[tahun] = o);
 }
 
 // ============================================================================
@@ -206,7 +292,11 @@ function pastikanKolomBaru() {
   const versi = KUNCI_SKEMA;
   const s = ss();
   Object.keys(SKEMA).forEach((nama) => {
-    const sh = s.getSheetByName(nama);
+    let sh = s.getSheetByName(nama);
+    if (!sh && nama === 'TanggalMerah' && s.getSheetByName('SlotNomor')) {
+      sh = s.insertSheet(nama);
+      sh.setFrozenRows(1);
+    }
     if (!sh) return;
     const n = SKEMA[nama].length;
     if (sh.getMaxColumns() < n) sh.insertColumnsAfter(sh.getMaxColumns(), n - sh.getMaxColumns());
@@ -346,7 +436,7 @@ const AKSI_ADMIN = {
     }
     // Hitung nomor dulu (bila disetujui) agar data tidak berubah sebagian saat gagal.
     let rc = null;
-    if (r.setujui && s.status === 'menunggu') rc = rencanaAlokasi(d.tanggal_surat);
+    if (r.setujui && s.status === 'menunggu') rc = rencanaNomor(d, (r.data || {}).nomor_manual);
     Object.assign(s, d, { catatan_admin: String((r.data || {}).catatan_admin || '').trim().slice(0, 1000) });
     const jenis = jenisById(s.jenis_id);
     if (s.status === 'disetujui') {
@@ -383,16 +473,54 @@ const AKSI_ADMIN = {
     const S = new Tabel('Surat');
     const s = S.semua().find((x) => x.id === Number(r.id));
     if (!s || s.status !== 'disetujui') throw galat('Hanya surat yang sudah bernomor yang dapat dibatalkan.');
-    lepasNomor(s.slot_id);
     const lama = s.nomor_surat;
+    lepasNomor(s.slot_id, lama);
     Object.assign(s, {
       status: 'dibatalkan', slot_id: '',
-      catatan_admin: ((s.catatan_admin ? s.catatan_admin + '\n' : '') + 'Nomor ' + lama + ' dibatalkan & dikembalikan ke cadangan.'),
+      catatan_admin: ((s.catatan_admin ? s.catatan_admin + '\n' : '') + 'Nomor ' + lama + ' dibatalkan & menjadi nomor kosong yang dapat dipakai surat lain.'),
     });
     S.ubah(s);
     catatLog(u, s.id, 'batalkan', lama);
     return true;
   }),
+
+  /** Ganti nomor surat yang sudah terbit dengan nomor manual; nomor lama menjadi nomor kosong. */
+  gantiNomor: (r, u) => denganKunci(() => {
+    const S = new Tabel('Surat');
+    const s = S.semua().find((x) => x.id === Number(r.id));
+    if (!s || s.status !== 'disetujui') throw galat('Hanya surat yang sudah bernomor yang dapat diganti nomornya.');
+    if (!String(r.nomor_manual || '').trim()) throw galat('Isi nomor baru.');
+    const T = new Tabel('SlotNomor');
+    const lamaSlot = T.semua().find((x) => x.id === s.slot_id);
+    const tahun = Number(s.tanggal_surat.slice(0, 4));
+    // hitung dengan menganggap nomor lama sudah kosong (agar nomor yang sama/sela dapat dipilih)
+    const slots = T.semua().filter((x) => x.tahun === tahun).map((x) => (lamaSlot && x.id === lamaSlot.id ? Object.assign({}, x, { status: 'cadangan', surat_id: '' }) : x));
+    const rc = hitungManual(slots, r.nomor_manual, s.tanggal_surat, hariIni(), cfgTahun(tahun));
+    if (lamaSlot && rc.slot.id === lamaSlot.id) throw galat('Nomor baru sama dengan nomor sekarang.');
+    const lama = s.nomor_surat;
+    lepasNomor(s.slot_id, lama);
+    const slot = terapkanAlokasi(rc, s.id);
+    s.slot_id = slot.id;
+    s.nomor_surat = formatNomor(slot.nomor_urut, slot.sisipan, jenisById(s.jenis_id).kode, rc.tahun);
+    s.catatan_admin = (s.catatan_admin ? s.catatan_admin + '\n' : '') + 'Nomor diganti dari ' + lama + ' menjadi ' + s.nomor_surat + '.';
+    S.ubah(s);
+    catatLog(u, s.id, 'ganti_nomor', lama + ' → ' + s.nomor_surat);
+    return { id: s.id, nomor_surat: s.nomor_surat };
+  }),
+
+  /** Nomor kosong (cadangan & bekas dibatalkan) satu tahun, untuk pilihan nomor manual. */
+  nomorKosong: (r) => {
+    const tahun = Number(r.tahun) || Number(hariIni().slice(0, 4));
+    if (tahun <= Number(hariIni().slice(0, 4))) denganKunci(() => tutupHariTahun(tahun));
+    const T = new Tabel('SlotNomor').semua().filter((x) => x.tahun === tahun);
+    const terakhir = T.reduce((m, x) => Math.max(m, x.nomor_urut), cfgTahun(tahun).nomorAwal - 1);
+    return {
+      terakhir: terakhir,
+      kosong: T.filter((x) => x.status === 'cadangan')
+        .sort((a, b) => a.nomor_urut - b.nomor_urut || Number(a.sisipan || 0) - Number(b.sisipan || 0))
+        .map((x) => ({ nomor: x.nomor_urut + (x.sisipan ? '.' + x.sisipan : ''), tanggal: x.tanggal, catatan: x.catatan || '' })),
+    };
+  },
 
   bukaKembali: (r, u) => denganKunci(() => {
     const S = new Tabel('Surat');
@@ -406,7 +534,7 @@ const AKSI_ADMIN = {
 
   buatLangsung: (r, u) => denganKunci(() => {
     const d = validasiSurat(r.data || {}, false);
-    const rc = rencanaAlokasi(d.tanggal_surat);
+    const rc = rencanaNomor(d, (r.data || {}).nomor_manual);
     const S = new Tabel('Surat');
     const s = S.tambah(Object.assign(d, {
       kode_lacak: kodeLacakBaru(S), sumber: 'langsung', status: 'menunggu',
@@ -447,17 +575,23 @@ const AKSI_ADMIN = {
     const surat = {};
     suratLengkap().forEach((s) => { surat[s.id] = s; });
     const awalan = tahun + '-' + ('0' + bulan).slice(-2);
-    return new Tabel('SlotNomor').semua()
+    const libur = daftarLibur(tahun);
+    const nomor = new Tabel('SlotNomor').semua()
       .filter((s) => s.tahun === tahun && s.tanggal.slice(0, 7) === awalan)
       .sort((a, b) => a.nomor_urut - b.nomor_urut || Number(a.sisipan || 0) - Number(b.sisipan || 0))
       .map((s) => ({
-        nomor: s.nomor_urut + (s.sisipan ? '.' + s.sisipan : ''), tanggal: s.tanggal, status: s.status,
+        nomor: s.nomor_urut + (s.sisipan ? '.' + s.sisipan : ''), tanggal: s.tanggal, status: s.status, catatan: s.catatan || '',
         surat_id: s.surat_id, keterangan: s.surat_id && surat[s.surat_id] ? surat[s.surat_id].nomor_surat + ' — ' + surat[s.surat_id].keperluan : '',
         surat: s.surat_id && surat[s.surat_id] ? (function (x) {
           return { nomor_surat: x.nomor_surat, kode_jenis: x.kode_jenis, uraian_jenis: x.uraian_jenis, keperluan: x.keperluan,
-            tujuan: x.tujuan, atas_nama: x.atas_nama, nama_pemohon: x.nama_pemohon, prodi: x.prodi, sumber: x.sumber };
+            tujuan: x.tujuan, atas_nama: x.atas_nama, nama_pemohon: x.nama_pemohon, prodi: x.prodi, sumber: x.sumber,
+            tanggal_surat: x.tanggal_surat };
         })(surat[s.surat_id]) : null,
       }));
+    return {
+      nomor: nomor,
+      libur: Object.keys(libur).filter((t) => t.slice(0, 7) === awalan).sort().map((t) => ({ tanggal: t, nama: libur[t] })),
+    };
   },
 
   tebakJenis: (r) => {
@@ -480,11 +614,7 @@ const AKSI_ADMIN = {
 
 // Hanya peran admin
 const AKSI_SUPERADMIN = {
-  jenisDaftar: () => {
-    const dipakai = {};
-    new Tabel('Surat').semua().forEach((s) => { dipakai[s.jenis_id] = (dipakai[s.jenis_id] || 0) + 1; });
-    return daftarJenis(false).map((j) => Object.assign(j, { dipakai: dipakai[j.id] || 0 }));
-  },
+  jenisDaftar: () => daftarJenis(false),
   jenisSimpan: (r, u) => denganKunci(() => {
     const J = new Tabel('JenisSurat');
     const d = r.data || {};
@@ -553,6 +683,49 @@ const AKSI_SUPERADMIN = {
     if (!p) throw galat('Pengguna tidak ditemukan.');
     U.hapus(p);
     catatLog(u, null, 'hapus_pengguna', p.username);
+    return true;
+  }),
+
+  liburDaftar: (r) => {
+    const tahun = Number(r.tahun) || Number(hariIni().slice(0, 4));
+    let rows = [];
+    try { rows = new Tabel('TanggalMerah').semua(); } catch (e) { rows = []; }
+    return {
+      tahun: tahun,
+      sinkron: pengaturan('libur_sinkron_' + tahun, ''),
+      rows: rows.filter((x) => String(x.tanggal).slice(0, 4) === String(tahun)).sort((a, b) => cmp(a.tanggal, b.tanggal) || cmp(a.nama, b.nama))
+        .map((x) => ({ tanggal: x.tanggal, nama: x.nama, sumber: x.sumber, aktif: x.aktif, baris: x._baris })),
+    };
+  },
+  liburSinkron: (r, u) => {
+    const tahun = Number(r.tahun);
+    if (!(tahun >= 2000 && tahun <= 2100)) throw galat('Tahun tidak valid.');
+    let h;
+    try { h = sinkronTanggalMerah(tahun); } catch (e) {
+      if (e.pengguna) throw e;
+      throw galat('Tidak dapat membaca Google Calendar: ' + e.message + ' — jalankan fungsi izinkanKalender sekali dari editor Apps Script untuk memberi izin.');
+    }
+    catatLog(u, null, 'tanggal_merah', h.pesan);
+    return h;
+  },
+  liburSimpan: (r, u) => denganKunci(() => {
+    const T = new Tabel('TanggalMerah');
+    const semua = T.semua();
+    if (r.hapus || r.aktif !== undefined) { // ubah status / hapus satu baris
+      const x = semua.find((y) => y._baris === Number(r.baris) && y.tanggal === r.tanggal);
+      if (!x) throw galat('Data tanggal merah tidak ditemukan. Muat ulang halaman.');
+      if (r.hapus) {
+        if (x.sumber !== 'manual') throw galat('Tanggal dari Google Calendar tidak dihapus; nonaktifkan saja.');
+        T.tulisUlang(semua.filter((y) => y !== x));
+      } else T.ubah(Object.assign(x, { aktif: r.aktif ? 1 : 0 }));
+      catatLog(u, null, 'tanggal_merah', (r.hapus ? 'hapus ' : (r.aktif ? 'aktifkan ' : 'nonaktifkan ')) + x.tanggal + ' ' + x.nama);
+      return true;
+    }
+    const tgl = String(r.tanggal || ''), nama = String(r.nama || '').trim();
+    if (!validTanggal(tgl) || !nama) throw galat('Isi tanggal dan keterangan tanggal merah.');
+    if (semua.some((y) => y.tanggal === tgl && y.nama === nama)) throw galat('Tanggal merah tersebut sudah ada.');
+    T.tambah({ tanggal: tgl, nama: nama.slice(0, 100), sumber: 'manual', aktif: 1 });
+    catatLog(u, null, 'tanggal_merah', 'tambah ' + tgl + ' ' + nama);
     return true;
   }),
 
@@ -735,6 +908,7 @@ function cfgTahun(tahun) {
     cadMinggu: Math.max(0, Number(p.cadangan_minggu || 0)),
     izinSisipan: (p.izinkan_sisipan || '1') === '1',
     izinBesok: (p.izinkan_besok || '1') === '1',
+    libur: daftarLibur(tahun),
   };
 }
 
@@ -763,7 +937,10 @@ function hitungAlokasi(slots, tanggal, hariIniStr, cfg) {
   const berikut = () => kerja.reduce((m, s) => Math.max(m, s.nomor_urut), cfg.nomorAwal - 1) + 1;
 
   let pilih, cara;
-  if (tanggal === efektif && ditutupKini < tanggal && !kerja.some((s) => s.tanggal > tanggal)) {
+  const sebelum = kerja.filter((s) => s.status === 'terpakai' && s.tanggal < tanggal).reduce((m, s) => Math.max(m, s.nomor_urut), -Infinity);
+  const sesudah = kerja.filter((s) => s.status === 'terpakai' && s.tanggal > tanggal).reduce((m, s) => Math.min(m, s.nomor_urut), Infinity);
+  const kosongHariIni = kerja.filter((s) => s.status === 'cadangan' && s.tanggal === tanggal && s.nomor_urut > sebelum && s.nomor_urut < sesudah);
+  if (tanggal === efektif && ditutupKini < tanggal && !kerja.some((s) => s.tanggal > tanggal) && !kosongHariIni.length) {
     pilih = { tahun: tahun, nomor_urut: berikut(), sisipan: '', tanggal: tanggal, status: 'terpakai', surat_id: '', _baru: true };
     kerja.push(pilih);
     cara = 'baru';
@@ -776,17 +953,18 @@ function hitungAlokasi(slots, tanggal, hariIniStr, cfg) {
     });
     const bulan = tanggal.slice(0, 7);
     const kandidat = kerja
-      .filter((s) => s.status === 'cadangan' && !s.sisipan && s.nomor_urut > bawah && s.nomor_urut < atas)
+      .filter((s) => s.status === 'cadangan' && s.nomor_urut > bawah && s.nomor_urut < atas)
       .sort((a, b) =>
         (b.tanggal === tanggal) - (a.tanggal === tanggal) ||
         (b.tanggal.slice(0, 7) === bulan) - (a.tanggal.slice(0, 7) === bulan) ||
         Math.abs(selisihHari(a.tanggal, tanggal)) - Math.abs(selisihHari(b.tanggal, tanggal)) ||
-        a.nomor_urut - b.nomor_urut);
+        a.nomor_urut - b.nomor_urut || Number(a.sisipan || 0) - Number(b.sisipan || 0));
     if (kandidat.length) {
       pilih = kandidat[0];
       cara = pilih.tanggal === tanggal ? 'cadangan' : 'cadangan-terdekat';
       pilih.status = 'terpakai';
       pilih.tanggal = tanggal;
+      pilih.catatan = '';
       pilih._ubah = true;
     } else {
       if (!cfg.izinSisipan) throw galat('Nomor cadangan untuk tanggal ' + tanggal + ' sudah habis. Aktifkan nomor sisipan di Pengaturan atau gunakan tanggal lain.');
@@ -802,6 +980,56 @@ function hitungAlokasi(slots, tanggal, hariIniStr, cfg) {
     tahun: tahun, slot: pilih, cara: cara, ditutup: tutup.ditutup,
     baru: kerja.filter((s) => s._baru), ubah: kerja.filter((s) => s._ubah && !s._baru),
   };
+}
+
+/**
+ * Nomor MANUAL untuk satu surat (mis. "5990" atau "5985.1").
+ * - Nomor kosong yang sudah ada (cadangan / bekas dibatalkan) dari tanggal MANA PUN boleh dipakai.
+ * - Nomor yang belum ada dibuat baru; bila lebih besar dari nomor terakhir, nomor di selanya
+ *   menjadi cadangan (tanggal hari ini) agar tidak ada nomor yang hilang.
+ * - Nomor yang sedang dipakai surat lain ditolak.
+ */
+function hitungManual(slots, teks, tanggal, hariIniStr, cfg) {
+  const m = String(teks || '').trim().match(/^(\d{1,6})(?:\.(\d{1,3}))?$/);
+  if (!m) throw galat('Nomor manual harus berupa angka, mis. 5990 atau 5985.1.');
+  const no = Number(m[1]), sisip = m[2] ? String(Number(m[2])) : '';
+  if (no < 1) throw galat('Nomor manual minimal 1.');
+  if (!validTanggal(tanggal)) throw galat('Format tanggal tidak valid.');
+  const batas = cfg.izinBesok ? hariKerjaBerikut(hariIniStr, cfg) : hariIniStr;
+  if (tanggal > batas) throw galat('Tanggal surat paling lambat ' + batas + '.');
+  const tahun = Number(tanggal.slice(0, 4));
+  const efektif = tanggal > hariIniStr ? tanggal : hariIniStr;
+  const kerja = slots.map((x) => Object.assign({}, x));
+  const tutup = hitungTutupHari(kerja, tahun, efektif, cfg);
+  tutup.baru.forEach((x) => kerja.push(x));
+  const label = no + (sisip ? '.' + sisip : '');
+  let pilih = kerja.find((x) => x.nomor_urut === no && String(x.sisipan || '') === sisip);
+  if (pilih) {
+    if (pilih.status !== 'cadangan') throw galat('Nomor ' + label + ' sudah dipakai surat lain. Pilih nomor kosong atau batalkan surat tersebut lebih dulu.');
+    pilih.status = 'terpakai';
+    pilih.catatan = '';
+    pilih._ubah = true;
+  } else {
+    const terakhir = kerja.reduce((mx, x) => Math.max(mx, x.nomor_urut), cfg.nomorAwal - 1);
+    if (!sisip && no - terakhir - 1 > 1000) throw galat('Nomor ' + label + ' terlalu jauh dari nomor terakhir (' + terakhir + '). Maksimal 1000 nomor di antaranya.');
+    if (!sisip) {
+      for (let n = terakhir + 1; n < no; n++) kerja.push({ tahun: tahun, nomor_urut: n, sisipan: '', tanggal: efektif, status: 'cadangan', surat_id: '', catatan: '', _baru: true });
+    }
+    pilih = { tahun: tahun, nomor_urut: no, sisipan: sisip, tanggal: tanggal, status: 'terpakai', surat_id: '', catatan: '', _baru: true };
+    kerja.push(pilih);
+  }
+  return { tahun: tahun, slot: pilih, cara: 'manual', ditutup: tutup.ditutup,
+    baru: kerja.filter((x) => x._baru), ubah: kerja.filter((x) => x._ubah && !x._baru) };
+}
+function rencanaManual(teks, tanggal) {
+  if (!validTanggal(tanggal)) throw galat('Format tanggal tidak valid.');
+  const tahun = Number(tanggal.slice(0, 4));
+  const slots = new Tabel('SlotNomor').semua().filter((x) => x.tahun === tahun);
+  return hitungManual(slots, teks, tanggal, hariIni(), cfgTahun(tahun));
+}
+/** Rencana nomor: manual bila diisi, otomatis bila kosong. */
+function rencanaNomor(d, nomorManual) {
+  return String(nomorManual || '').trim() ? rencanaManual(nomorManual, d.tanggal_surat) : rencanaAlokasi(d.tanggal_surat);
 }
 
 /** Hitung nomor cadangan untuk hari-hari yang sudah lewat & belum ditutup. */
@@ -842,13 +1070,15 @@ function tutupHariTahun(tahun) {
   if (r.ditutup) setPengaturan('ditutup_' + tahun, r.ditutup);
 }
 
-/** Kembalikan nomor menjadi cadangan (sisipan dihapus). */
-function lepasNomor(slotId) {
+/**
+ * Kembalikan nomor menjadi nomor kosong (cadangan) agar dapat dipakai surat lain — jenis dan
+ * tanggal surat apa pun. Termasuk nomor sisipan (mis. 104.1).
+ */
+function lepasNomor(slotId, nomorLama) {
   const T = new Tabel('SlotNomor');
   const s = T.semua().find((x) => x.id === Number(slotId));
   if (!s) return;
-  if (s.sisipan) T.hapus(s);
-  else T.ubah(Object.assign(s, { status: 'cadangan', surat_id: '' }));
+  T.ubah(Object.assign(s, { status: 'cadangan', surat_id: '', catatan: nomorLama ? 'bekas ' + nomorLama : '' }));
 }
 
 function formatNomor(nomorUrut, sisipan, kodeJenis, tahun) {
@@ -866,9 +1096,9 @@ function formatNomor(nomorUrut, sisipan, kodeJenis, tahun) {
 // permintaan seperti "info" tidak perlu membuka spreadsheet sama sekali.
 let _mem = {};
 function mulaiPermintaan() { _mem = {}; _pengaturan = null; }
-const TABEL_DICACHE = { JenisSurat: true };
+const TABEL_DICACHE = { JenisSurat: true, TanggalMerah: true };
 const CACHE_DATA_DETIK = 600; // perubahan manual di Sheet (JenisSurat/Pengaturan) terlihat paling lambat 10 menit
-function hapusCacheData() { CacheService.getScriptCache().removeAll(['data_JenisSurat', 'data_Pengaturan']); }
+function hapusCacheData() { CacheService.getScriptCache().removeAll(['data_JenisSurat', 'data_Pengaturan', 'data_TanggalMerah']); if (_mem) _mem.libur = null; }
 function ss() { return _mem.ss || (_mem.ss = SpreadsheetApp.getActiveSpreadsheet()); }
 function sheet(nama) {
   _mem.sheet = _mem.sheet || {};
@@ -1123,8 +1353,9 @@ function hashPassword(pw, salt) {
   return h;
 }
 
-/** Jumlah nomor cadangan untuk satu tanggal (0 = hari libur). */
+/** Jumlah nomor cadangan untuk satu tanggal (0 = hari libur / tanggal merah). */
 function jumlahCadangan(tgl, cfg) {
+  if (cfg.libur && cfg.libur[tgl]) return 0; // tanggal merah: tidak diberi cadangan
   const dow = new Date(tgl + 'T00:00:00Z').getUTCDay(); // 0 Minggu, 6 Sabtu
   return dow === 0 ? cfg.cadMinggu : dow === 6 ? cfg.cadSabtu : cfg.cadKerja;
 }
@@ -1134,7 +1365,7 @@ function jumlahCadangan(tgl, cfg) {
  * (mis. Minggu) dianggap libur dan dilewati: Sabtu → Senin.
  */
 function hariKerjaBerikut(tgl, cfg) {
-  for (let i = 1; i <= 7; i++) {
+  for (let i = 1; i <= 14; i++) {
     const d = tambahHari(tgl, i);
     if (jumlahCadangan(d, cfg) > 0) return d;
   }

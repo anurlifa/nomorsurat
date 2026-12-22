@@ -40,6 +40,39 @@ function pasangTebakJenis(form) {
   });
 }
 
+/** Bagian "Nomor manual" (opsional): ketik nomor sendiri atau pilih dari nomor kosong. */
+function htmlNomorManual(judul = 'Nomor manual (opsional)', terbuka = false) {
+  return `<details class="nomor-manual"${terbuka ? ' open' : ''}><summary>${judul}</summary>
+    <p class="muted">Kosongkan agar nomor dipilih otomatis. Bisa memilih <b>nomor kosong</b> mana pun — termasuk nomor bekas surat yang dibatalkan,
+    walaupun berbeda tanggal &amp; jenis surat — atau mengetik nomor baru, mis. <code>6001</code> atau sisipan <code>5985.1</code>.</p>
+    <label>Nomor <input name="nomor_manual" inputmode="decimal" pattern="\\d+(\\.\\d+)?" placeholder="kosongkan = otomatis" autocomplete="off" style="max-width:12em"></label>
+    <div class="daftar-kosong muted">Memuat nomor kosong…</div></details>`;
+}
+function pasangNomorManual(wadah, ambilTahun) {
+  const det = wadah.querySelector('details.nomor-manual');
+  if (!det) return;
+  const input = det.querySelector('[name=nomor_manual]'), daftar = det.querySelector('.daftar-kosong');
+  let dimuat = '';
+  const muat = async () => {
+    const tahun = ambilTahun();
+    if (!det.open || dimuat === tahun) return;
+    dimuat = tahun;
+    daftar.textContent = 'Memuat nomor kosong…';
+    try {
+      const k = await api('nomorKosong', { tahun });
+      daftar.innerHTML = `<div>Nomor terakhir ${esc(tahun)}: <b>${k.terakhir}</b>. Klik nomor kosong untuk memakainya:</div>
+        <div class="peta-nomor">${k.kosong.length ? k.kosong.map((x) => `<button type="button" class="chip chip-cadangan${x.catatan ? ' chip-bekas' : ''}" data-no="${esc(x.nomor)}"
+          title="${esc(tglIndo(x.tanggal) + (x.catatan ? ' — ' + x.catatan : ''))}">${esc(x.nomor)}</button>`).join('') : '<i>Tidak ada nomor kosong.</i>'}</div>
+        <small>Arahkan kursor ke nomor untuk melihat tanggalnya. Nomor berwarna <span class="chip chip-cadangan chip-bekas">kuning</span> = bekas surat yang dibatalkan / diganti nomornya.</small>`;
+      daftar.querySelectorAll('[data-no]').forEach((b) => { b.onclick = () => { input.value = b.dataset.no; input.focus(); }; });
+    } catch (e) { daftar.textContent = e.message; dimuat = ''; }
+  };
+  det.addEventListener('toggle', muat);
+  const tg = wadah.querySelector('[name=tanggal_surat]');
+  if (tg) tg.addEventListener('change', () => { if (dimuat && dimuat !== ambilTahun()) { dimuat = ''; muat(); } });
+  muat();
+}
+
 /** Tanda kecil "memperbarui…" saat halaman yang tampil dari salinan sedang dimuat ulang dari server. */
 function tandaSegar(aktif) {
   let el = document.getElementById('tanda-segar');
@@ -183,13 +216,15 @@ async function halSurat(id) {
   isi.innerHTML = `<p><a href="#permohonan">← Daftar permohonan</a></p>${ambilFlash()}
   <div class="baris-judul"><h1>${s.sumber === 'langsung' ? 'Surat (dibuat langsung)' : 'Permohonan'} <span class="kode">${esc(s.kode_lacak)}</span></h1>${labelStatus(s.status)}</div>
   ${s.status === 'disetujui' ? `<div class="card"><div class="muted">Nomor surat</div><div class="nomor-besar">${esc(s.nomor_surat)}</div>
-    <small class="muted">Diterbitkan oleh ${esc(s.diproses_oleh || '-')} pada ${esc(s.diproses_at)}</small></div>` : ''}
+    <small class="muted">Diterbitkan oleh ${esc(s.diproses_oleh || '-')} pada ${esc(s.diproses_at)}</small>
+    <form id="f-ganti">${htmlNomorManual('Ganti nomor surat ini')}<div class="aksi"><button class="btn">Ganti Nomor</button></div></form></div>` : ''}
   ${p ? (p.galat ? `<div class="card card-peringatan"><b>Belum dapat diberi nomor:</b> ${esc(p.galat)}</div>`
     : `<div class="card card-info">Bila disetujui sekarang, nomor yang akan diterbitkan: <b>${esc(p.nomor_surat)}</b> <small class="muted">(${CARA[p.cara]})</small></div>`) : ''}
   <div class="card"><form id="f">
   ${bisaUbah ? `${formSuratHtml(INFO, s, { saran: s.status === 'menunggu' ? (s.jenis_saran || 'Periksa kembali jenis surat sebelum menyetujui.') : '' })}
     <label>Catatan admin (alasan penolakan / catatan perubahan — terlihat oleh pemohon)
       <textarea name="catatan_admin" rows="2">${esc(s.catatan_admin)}</textarea></label>
+    ${s.status === 'menunggu' ? htmlNomorManual() : ''}
     <div class="aksi">${s.status === 'menunggu'
       ? `<button class="btn btn-utama" value="setujui">✔ Simpan &amp; Setujui (terbitkan nomor)</button>
          <button class="btn" value="simpan">Simpan perubahan saja</button>
@@ -206,7 +241,19 @@ async function halSurat(id) {
   </form></div>
   ${log.length ? `<div class="card"><h2>Riwayat</h2><table class="tabel">${log.map((l) => `<tr><td>${esc(l.waktu)}</td><td>${esc(l.pengguna)}</td><td>${esc(l.aksi)}</td><td>${esc(l.detail)}</td></tr>`).join('')}</table></div>` : ''}`;
 
-  if (s.status === 'menunggu') pasangTebakJenis(document.getElementById('f'));
+  const thn = () => ((document.querySelector('#f [name=tanggal_surat]') || {}).value || s.tanggal_surat || INFO.hari_ini).slice(0, 4);
+  if (s.status === 'menunggu') { pasangTebakJenis(document.getElementById('f')); pasangNomorManual(document.getElementById('f'), thn); }
+  const fg = document.getElementById('f-ganti');
+  if (fg) {
+    pasangNomorManual(fg, () => s.tanggal_surat.slice(0, 4));
+    saatKirim(fg, async (d) => {
+      if (!d.nomor_manual) throw new Error('Isi atau pilih nomor baru.');
+      if (!confirm(`Ganti nomor ${s.nomor_surat} menjadi nomor ${d.nomor_manual}? Nomor lama menjadi nomor kosong yang dapat dipakai surat lain.`)) return;
+      const h = await api('gantiNomor', { id: s.id, nomor_manual: d.nomor_manual });
+      flash(`Nomor diganti menjadi <b>${esc(h.nomor_surat)}</b>.`);
+      pergi('#surat/' + s.id);
+    });
+  }
   saatKirim(document.getElementById('f'), async (d, aksi) => {
     if (aksi === 'tolak') {
       if (!d.catatan_admin) throw new Error('Isi alasan penolakan pada kolom catatan admin.');
@@ -214,13 +261,14 @@ async function halSurat(id) {
       await api('tolak', { id: s.id, catatan: d.catatan_admin });
       flash('Permohonan ditolak.');
     } else if (aksi === 'batalkan') {
-      if (!confirm('Batalkan nomor ini? Nomor akan dikembalikan menjadi cadangan.')) return;
+      if (!confirm('Batalkan nomor ini? Nomor menjadi nomor kosong yang dapat dipakai surat lain (jenis & tanggal apa pun).')) return;
       await api('batalkan', { id: s.id });
-      flash(`Nomor ${esc(s.nomor_surat)} dibatalkan dan dikembalikan menjadi nomor cadangan.`);
+      flash(`Nomor ${esc(s.nomor_surat)} dibatalkan dan menjadi nomor kosong yang dapat dipakai surat lain.`);
     } else if (aksi === 'buka') {
       await api('bukaKembali', { id: s.id });
       flash('Permohonan dibuka kembali dan berstatus menunggu.');
     } else {
+      if (aksi !== 'setujui') delete d.nomor_manual;
       const r = await api('simpanSurat', { id: s.id, data: d, setujui: aksi === 'setujui' });
       flash(aksi === 'setujui' ? `Permohonan disetujui. Nomor surat: <b>${esc(r.nomor_surat)}</b>` : 'Perubahan disimpan.');
     }
@@ -234,8 +282,10 @@ async function halBuat() {
   <p class="muted">Nomor langsung diterbitkan tanpa melalui permohonan. Untuk tanggal mundur, sistem otomatis memakai nomor cadangan yang masih kosong pada tanggal/bulan tersebut.</p>
   <div class="card"><form id="f">${formSuratHtml(INFO, { nama_pemohon: SAYA.nama, status_pemohon: 'Tendik' })}
     <label>Catatan (opsional) <textarea name="catatan_admin" rows="2"></textarea></label>
+    ${htmlNomorManual()}
     <div class="aksi"><button class="btn btn-utama">Terbitkan Nomor</button></div></form></div>`;
   pasangTebakJenis(document.getElementById('f'));
+  pasangNomorManual(document.getElementById('f'), () => (document.querySelector('#f [name=tanggal_surat]').value || INFO.hari_ini).slice(0, 4));
   saatKirim(document.getElementById('f'), async (d) => {
     const r = await api('buatLangsung', { data: d });
     flash(`Nomor surat berhasil dibuat: <b>${esc(r.nomor_surat)}</b>`);
@@ -282,9 +332,14 @@ async function halPeta(_, q) {
   const bulan = Number(q.get('bulan')) || Number(INFO.hari_ini.slice(5, 7));
   await muatCepat('peta', { tahun, bulan }, (list) => gambarPeta(list, tahun, bulan), tandaSegar);
 }
-function gambarPeta(list, tahun, bulan) {
+function gambarPeta(data, tahun, bulan) {
+  // server lama mengirim array; versi baru { nomor, libur }
+  const list = Array.isArray(data) ? data : data.nomor;
+  const libur = {};
+  (Array.isArray(data) ? [] : data.libur || []).forEach((x) => { libur[x.tanggal] = x.nama; });
   const perHari = {};
   list.forEach((s) => { (perHari[s.tanggal] = perHari[s.tanggal] || []).push(s); });
+  Object.keys(libur).forEach((t) => { perHari[t] = perHari[t] || []; });
   const pakai = list.filter((s) => s.status === 'terpakai').length;
   isi.innerHTML = `<h1>Peta Nomor — ${NAMA_BULAN[bulan]} ${tahun}</h1>
   <form class="card inline-form" id="f">
@@ -293,10 +348,11 @@ function gambarPeta(list, tahun, bulan) {
     <button class="btn">Tampilkan</button>
     <span class="muted">Terpakai: <b>${pakai}</b> · Cadangan kosong: <b>${list.length - pakai}</b></span>
   </form>
-  <p class="legenda"><span class="chip chip-terpakai">terpakai</span> <span class="chip chip-cadangan">cadangan (kosong)</span> — Nomor cadangan dipakai otomatis untuk permohonan bertanggal mundur.</p>
+  <p class="legenda"><span class="chip chip-terpakai">terpakai</span> <span class="chip chip-cadangan">cadangan (kosong)</span> <span class="chip chip-cadangan chip-bekas">kosong, bekas surat lain</span>
+    <span class="tanda-libur">tanggal merah</span> — Nomor kosong dipakai otomatis untuk permohonan bertanggal mundur, atau dapat dipilih lewat <i>Nomor manual</i>. Tanggal merah tidak diberi cadangan.</p>
   <div class="card">${list.length ? '' : '<p class="muted">Belum ada nomor pada bulan ini.</p>'}
-  ${Object.keys(perHari).sort().map((t) => `<div class="peta-hari"><div class="peta-tgl">${tglIndo(t)}<br><small class="muted">${hariDari(t)}</small></div>
-    <div class="peta-isi">${kelompokPeta(perHari[t]).map(barisPeta).join('')}</div></div>`).join('')}</div>`;
+  ${Object.keys(perHari).sort().map((t) => `<div class="peta-hari${libur[t] ? ' hari-libur' : ''}"><div class="peta-tgl">${tglIndo(t)}<br><small class="muted">${hariDari(t)}</small></div>
+    <div class="peta-isi">${libur[t] ? `<div class="tanda-libur">Tanggal merah: ${esc(libur[t])}</div>` : ''}${kelompokPeta(perHari[t]).map(barisPeta).join('')}</div></div>`).join('')}</div>`;
   document.getElementById('f').onsubmit = (e) => { e.preventDefault(); pergi('#peta?' + new URLSearchParams(dataForm(e.target))); };
 }
 
@@ -305,7 +361,8 @@ function kelompokPeta(list) {
   const hasil = [];
   list.forEach((s) => {
     const akhir = hasil[hasil.length - 1];
-    if (s.status !== 'terpakai' && akhir && akhir.grup) { akhir.sampai = s.nomor; akhir.jumlah++; return; }
+    // nomor bekas dibatalkan ditampilkan sendiri-sendiri beserta keterangannya
+    if (s.status !== 'terpakai' && !s.catatan && akhir && akhir.grup && !akhir.catatan) { akhir.sampai = s.nomor; akhir.jumlah++; return; }
     hasil.push(s.status !== 'terpakai' ? Object.assign({}, s, { grup: true, sampai: s.nomor, jumlah: 1 }) : s);
   });
   return hasil;
@@ -319,13 +376,14 @@ function barisPeta(s) {
   }
   if (s.grup) {
     const label = s.jumlah > 1 ? `${s.nomor}–${s.sampai}` : s.nomor;
+    if (s.catatan) return `<div class="peta-baris"><span class="chip chip-cadangan chip-bekas">${esc(label)}</span><span class="muted">Kosong — ${esc(s.catatan)} (dibatalkan / diganti, dapat dipakai surat lain)</span></div>`;
     return `<div class="peta-baris"><span class="chip chip-cadangan">${esc(label)}</span><span class="muted">Cadangan — belum dipakai${s.jumlah > 1 ? ` (${s.jumlah} nomor)` : ''}</span></div>`;
   }
   const untuk = [x.tujuan && 'Kepada: ' + x.tujuan, x.atas_nama && 'a.n. ' + x.atas_nama].filter(Boolean).map(esc).join(' · ');
   const oleh = [x.nama_pemohon, x.prodi].filter(Boolean).map(esc).join(' · ');
   return `<div class="peta-baris"><a class="chip chip-terpakai" href="#surat/${s.surat_id}">${esc(s.nomor)}</a>
     <div class="peta-ket"><a href="#surat/${s.surat_id}"><b>${esc(x.nomor_surat)}</b></a>${x.kode_jenis ? ` <span class="muted" title="${esc(x.uraian_jenis)}">(${esc(x.kode_jenis)} — ${esc(x.uraian_jenis)})</span>` : ''}
-      <div>${esc(x.keperluan)}</div>
+      <div>${esc(x.keperluan)}${x.tanggal_surat && x.tanggal_surat !== s.tanggal ? ` <small class="badge badge-menunggu">tgl surat ${tglIndo(x.tanggal_surat)}</small>` : ''}</div>
       ${untuk || oleh ? `<small class="muted">${[untuk, oleh && 'Pemohon: ' + oleh].filter(Boolean).join(' · ')}</small>` : ''}</div></div>`;
 }
 
@@ -353,10 +411,10 @@ async function halJenis(id) {
   <p class="muted">Seret baris lewat pegangan <b>⠿</b> (atau pakai tombol ▲▼) untuk mengatur urutan. Urutan ini dipakai pada pilihan jenis surat di formulir admin;
   jenis dengan bidang yang sama sebaiknya diletakkan berdekatan agar tergabung dalam satu kelompok.</p>
   <div class="aksi-urutan" id="aksi-urutan" hidden><span>Urutan berubah.</span> <button class="btn btn-utama btn-kecil" id="simpan-urutan">Simpan Urutan</button> <a href="#jenis" id="batal-urutan">batal</a></div>
-  <table class="tabel tabel-urut"><thead><tr><th></th><th>No</th><th>Kode</th><th>Uraian</th><th>Contoh penggunaan</th><th>Kata kunci</th><th>Bidang</th><th>Status</th><th>Dipakai</th><th></th></tr></thead>
+  <table class="tabel tabel-urut"><thead><tr><th></th><th>No</th><th>Kode</th><th>Uraian</th><th>Contoh penggunaan</th><th>Kata kunci</th><th>Bidang</th><th>Status</th><th></th></tr></thead>
   <tbody id="daftar-jenis">${list.sort((a, b) => a.urutan - b.urutan).map((x) => `<tr data-id="${x.id}" class="${x.aktif ? '' : 'nonaktif'}">
     <td class="pegangan" draggable="true" title="Seret untuk memindahkan">⠿</td><td class="no-urut"></td><td><b>${esc(x.kode)}</b></td><td>${esc(x.uraian)}</td><td>${esc(x.contoh)}</td><td><small class="muted">${esc(rangkum(x.kata_kunci, 80))}</small></td><td>${esc(x.bidang)}</td>
-    <td>${x.aktif ? 'Aktif' : '<span class="muted">Nonaktif</span>'}</td><td>${x.dipakai}</td>
+    <td>${x.aktif ? 'Aktif' : '<span class="muted">Nonaktif</span>'}</td>
     <td class="nowrap"><button type="button" class="btn btn-kecil" data-geser="-1" title="Naik" aria-label="Naikkan ${esc(x.kode)}">▲</button><button type="button" class="btn btn-kecil" data-geser="1" title="Turun" aria-label="Turunkan ${esc(x.kode)}">▼</button>
     <a class="btn btn-kecil" href="#jenis/${x.id}">Ubah</a></td></tr>`).join('')}</tbody></table></div>`;
   pasangUrutJenis(list);
@@ -445,7 +503,7 @@ async function halPengguna() {
 }
 
 // ---------------------------------------------------------------- PENGATURAN
-async function halPengaturan() {
+async function halPengaturan(_, q) {
   const p = await api('pengaturanAmbil');
   isi.innerHTML = `<h1>Pengaturan Penomoran</h1>${ambilFlash()}<form id="f">
   <div class="card"><h2>Format nomor</h2><div class="grid2">
@@ -474,6 +532,7 @@ async function halPengaturan() {
       <td><input type="number" min="1" ${t.terkunci ? (t.nomor_terkecil > 1 ? `max="${t.nomor_terkecil - 1}"` : 'readonly') : ''} name="nomor_awal_${t.tahun}" value="${t.nomor_awal}"></td>
       <td>${t.terkunci ? `<span class="muted">Sudah ada nomor (terkecil: <b>${t.nomor_terkecil}</b>). ${t.nomor_terkecil > 1 ? `Nomor awal hanya dapat diubah menjadi ≤ ${t.nomor_terkecil - 1}` : 'Nomor awal sudah 1 sehingga tidak dapat diturunkan lagi'}; tanggal mulai hanya dapat dibuat lebih awal dari ${tglIndo(t.mulai)}.</span>` : ''}</td></tr>`).join('')}</table></div>
   <div class="aksi"><button class="btn btn-utama">Simpan Pengaturan</button></div></form>
+  <div class="card" id="tanggal-merah"><h2>Tanggal merah</h2><div class="memuat">Memuat…</div></div>
   ${p.tahun.some((t) => t.terkunci) ? `<div class="card zona-bahaya"><h2>Reset penomoran</h2>
     <p>Gunakan bila tanggal mulai / nomor awal terlanjur salah padahal sudah ada nomor yang terbit. Semua nomor tahun yang dipilih
     (terpakai maupun cadangan) <b>dihapus</b>, lalu penomoran dimulai lagi dari tanggal mulai &amp; nomor awal baru di bawah.</p>
@@ -490,6 +549,7 @@ async function halPengaturan() {
       <label>Ketik <code id="teks-konfirmasi">RESET ${p.tahun.find((t) => t.terkunci).tahun}</code> untuk konfirmasi <input name="konfirmasi" required autocomplete="off"></label>
       <div class="aksi"><button class="btn btn-bahaya">Reset Penomoran</button></div>
     </form></div>` : ''}`;
+  pasangTanggalMerah(document.getElementById('tanggal-merah'), Number(q.get('libur')) || p.tahun[0].tahun, p.tahun.map((t) => t.tahun));
   const fr = document.getElementById('f-reset');
   if (fr) {
     fr.tahun.onchange = () => {
@@ -528,6 +588,47 @@ async function halPengaturan() {
     flash('Pengaturan disimpan.');
     pergi('#pengaturan');
   });
+}
+
+/** Kartu Tanggal merah di Pengaturan: daftar dari Google Calendar + tambahan manual. */
+async function pasangTanggalMerah(kartu, tahun, pilihanTahun) {
+  const muat = async () => {
+    let d;
+    try { d = await api('liburDaftar', { tahun }); } catch (e) { kartu.innerHTML = '<h2>Tanggal merah</h2>' + alertHtml(esc(e.message)); return; }
+    kartu.innerHTML = `<h2>Tanggal merah ${tahun}</h2>
+    <p class="muted">Tanggal merah (libur nasional &amp; cuti bersama) <b>tidak diberi nomor cadangan</b>, ditandai merah di Peta Nomor, dan dilewati saat menghitung
+    "hari kerja berikutnya". Daftar diambil dari kalender <i>Hari libur di Indonesia</i> milik Google; hari peringatan yang bukan libur ikut tercantum tetapi nonaktif.
+    Periksa kembali dengan SKB libur nasional &amp; cuti bersama, lalu centang/hapus centang bila perlu. Perubahan berlaku untuk hari yang belum diberi cadangan.</p>
+    <div class="inline-form">
+      <label>Tahun <select id="libur-tahun">${pilihanTahun.map((t) => `<option ${t === tahun ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <button class="btn" type="button" id="libur-sinkron">⟳ Ambil dari Google Calendar</button>
+      <span class="muted">${d.sinkron ? 'Terakhir diambil: ' + esc(d.sinkron) : 'Belum pernah diambil.'}</span>
+    </div>
+    ${d.rows.length ? `<table class="tabel"><tr><th>Libur?</th><th>Tanggal</th><th>Keterangan</th><th>Sumber</th><th></th></tr>
+      ${d.rows.map((x) => `<tr class="${x.aktif ? '' : 'libur-nonaktif'}"><td><input type="checkbox" data-libur="${x.baris}" data-tgl="${esc(x.tanggal)}" ${x.aktif ? 'checked' : ''} aria-label="Tanggal merah ${esc(x.tanggal)}"></td>
+        <td>${tglIndo(x.tanggal)} <small class="muted">${hariDari(x.tanggal)}</small></td><td>${esc(x.nama)}</td><td>${x.sumber === 'manual' ? 'Manual' : 'Google'}</td>
+        <td>${x.sumber === 'manual' ? `<button class="btn btn-kecil btn-bahaya" type="button" data-hapus-libur="${x.baris}" data-tgl="${esc(x.tanggal)}">Hapus</button>` : ''}</td></tr>`).join('')}</table>`
+      : '<p class="muted">Belum ada data tanggal merah untuk tahun ini. Klik "Ambil dari Google Calendar" atau tambahkan manual.</p>'}
+    <form class="inline-form" id="f-libur"><label>Tambah tanggal merah <input type="date" name="tanggal" required min="${tahun}-01-01" max="${tahun}-12-31"></label>
+      <label>Keterangan <input name="nama" required placeholder="mis. Cuti bersama / libur fakultas" maxlength="100"></label>
+      <button class="btn">Tambah</button></form>`;
+    kartu.querySelector('#libur-tahun').onchange = (e) => { tahun = Number(e.target.value); muat(); };
+    const tSinkron = kartu.querySelector('#libur-sinkron');
+    tSinkron.onclick = async () => {
+      try { const h = await sibuk(tSinkron, () => api('liburSinkron', { tahun })); INFO = null; lupakanInfo(); alert(h.pesan); muat(); } catch (e) { alert(e.message); }
+    };
+    kartu.querySelectorAll('[data-libur]').forEach((c) => { c.onchange = async () => {
+      c.disabled = true;
+      try { await api('liburSimpan', { baris: Number(c.dataset.libur), tanggal: c.dataset.tgl, aktif: c.checked }); INFO = null; lupakanInfo(); muat(); }
+      catch (e) { alert(e.message); c.checked = !c.checked; c.disabled = false; }
+    }; });
+    kartu.querySelectorAll('[data-hapus-libur]').forEach((b) => { b.onclick = async () => {
+      if (!confirm('Hapus tanggal merah ini?')) return;
+      try { await sibuk(b, () => api('liburSimpan', { baris: Number(b.dataset.hapusLibur), tanggal: b.dataset.tgl, hapus: true })); INFO = null; lupakanInfo(); muat(); } catch (e) { alert(e.message); }
+    }; });
+    saatKirim(kartu.querySelector('#f-libur'), async (f) => { await api('liburSimpan', { tanggal: f.tanggal, nama: f.nama }); INFO = null; lupakanInfo(); muat(); });
+  };
+  muat();
 }
 
 // ---------------------------------------------------------------- AKUN
