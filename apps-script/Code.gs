@@ -132,6 +132,8 @@ const KATA_KUNCI_AWAL = {
 //  PEMASANGAN (jalankan sekali dari editor Apps Script)
 // ============================================================================
 function pasang() {
+  mulaiPermintaan();
+  hapusCacheData();
   const s = ss();
   s.setSpreadsheetTimeZone(TZ);
   Object.keys(SKEMA).forEach((nama) => {
@@ -181,7 +183,12 @@ function doPost(e) {
   let hasil;
   try {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    pastikanKolomBaru();
+    mulaiPermintaan();
+    // Satu panggilan cache sekaligus: penanda skema + sesi login (lebih cepat daripada dua panggilan).
+    const kunci = [KUNCI_SKEMA].concat(req.token ? ['sesi_' + req.token] : []);
+    const c = CacheService.getScriptCache().getAll(kunci);
+    _mem.sesiRaw = req.token ? (c['sesi_' + req.token] || null) : null;
+    if (!c[KUNCI_SKEMA]) pastikanKolomBaru();
     hasil = { ok: true, data: proses(req) };
   } catch (err) {
     hasil = { ok: false, galat: err.message || String(err), kode: err.kode || '' };
@@ -193,10 +200,10 @@ function doPost(e) {
  * Pembaruan struktur otomatis untuk Sheet yang dipasang dengan versi lama:
  * menambah judul kolom baru dan mengisi kata kunci awal.
  */
+const KUNCI_SKEMA = 'skema-' + Object.keys(SKEMA).map((k) => SKEMA[k].length).join('.');
 function pastikanKolomBaru() {
   const cache = CacheService.getScriptCache();
-  const versi = 'skema-' + Object.keys(SKEMA).map((k) => SKEMA[k].length).join('.');
-  if (cache.get(versi)) return;
+  const versi = KUNCI_SKEMA;
   const s = ss();
   Object.keys(SKEMA).forEach((nama) => {
     const sh = s.getSheetByName(nama);
@@ -211,6 +218,7 @@ function pastikanKolomBaru() {
       J.semua().forEach((j) => { if (!j.kata_kunci && KATA_KUNCI_AWAL[j.kode]) J.ubah(Object.assign(j, { kata_kunci: KATA_KUNCI_AWAL[j.kode] })); });
     }
   });
+  hapusCacheData();
   cache.put(versi, '1', 21600);
 }
 
@@ -275,9 +283,9 @@ const AKSI_PUBLIK = {
     if (!u || hashPassword(String(r.password || ''), u.salt) !== u.hash) throw galat('Username atau password salah.');
     const token = Utilities.getUuid() + Utilities.getUuid();
     const sesi = { id: u.id, username: u.username, nama: u.nama, peran: u.peran };
-    CacheService.getScriptCache().put('sesi_' + token, JSON.stringify(sesi), SESI_DETIK);
+    CacheService.getScriptCache().put('sesi_' + token, JSON.stringify(Object.assign({ t: Date.now() }, sesi)), SESI_DETIK);
     catatLog(sesi, null, 'login', '');
-    return { token: token, pengguna: sesi };
+    return { token: token, pengguna: sesi, info: AKSI_PUBLIK.info() }; // info sekaligus: hemat satu permintaan
   },
 };
 
@@ -472,9 +480,11 @@ const AKSI_ADMIN = {
 
 // Hanya peran admin
 const AKSI_SUPERADMIN = {
-  jenisDaftar: () => daftarJenis(false).map((j) => Object.assign(j, {
-    dipakai: new Tabel('Surat').semua().filter((s) => s.jenis_id === j.id).length,
-  })),
+  jenisDaftar: () => {
+    const dipakai = {};
+    new Tabel('Surat').semua().forEach((s) => { dipakai[s.jenis_id] = (dipakai[s.jenis_id] || 0) + 1; });
+    return daftarJenis(false).map((j) => Object.assign(j, { dipakai: dipakai[j.id] || 0 }));
+  },
   jenisSimpan: (r, u) => denganKunci(() => {
     const J = new Tabel('JenisSurat');
     const d = r.data || {};
@@ -507,6 +517,7 @@ const AKSI_SUPERADMIN = {
     // Tulis kolom urutan sekaligus (satu panggilan) agar cepat.
     const kol = J.kolom.indexOf('urutan') + 1;
     J.sh.getRange(2, kol, semua.length, 1).setValues(semua.map((j) => [tulisSel(j.urutan)]));
+    hapusCacheData();
     catatLog(u, null, 'urutan_jenis', semua.length + ' jenis');
     return true;
   }),
@@ -637,11 +648,14 @@ function proses(req) {
   if (AKSI_PUBLIK[aksi]) return AKSI_PUBLIK[aksi](req);
   const fn = AKSI_ADMIN[aksi] || AKSI_SUPERADMIN[aksi];
   if (!fn) throw galat('Aksi tidak dikenal: ' + aksi);
-  const cache = CacheService.getScriptCache();
-  const raw = req.token ? cache.get('sesi_' + req.token) : null;
+  const raw = _mem.sesiRaw !== undefined ? _mem.sesiRaw : (req.token ? CacheService.getScriptCache().get('sesi_' + req.token) : null);
   if (!raw) { const e = galat('Sesi berakhir. Silakan masuk kembali.'); e.kode = 'SESI'; throw e; }
-  cache.put('sesi_' + req.token, raw, SESI_DETIK); // perpanjang sesi
   const u = JSON.parse(raw);
+  // Perpanjang sesi paling sering tiap 15 menit (bukan tiap permintaan) agar hemat waktu.
+  if (!(Date.now() - Number(u.t || 0) < 15 * 60 * 1000)) {
+    u.t = Date.now();
+    CacheService.getScriptCache().put('sesi_' + req.token, JSON.stringify(u), SESI_DETIK);
+  }
   if (AKSI_SUPERADMIN[aksi] && u.peran !== 'admin') throw galat('Menu ini hanya untuk admin.');
   return fn(req, u);
 }
@@ -796,26 +810,57 @@ function formatNomor(nomorUrut, sisipan, kodeJenis, tahun) {
 // ============================================================================
 //  DATA & UTILITAS
 // ============================================================================
-function ss() { return SpreadsheetApp.getActiveSpreadsheet(); }
+// ---------------------------------------------------------------- KECEPATAN
+// Setiap permintaan ke Web App berjalan di runtime baru; membaca Sheet adalah bagian paling lambat.
+// Karena itu: (1) spreadsheet, sheet & isi tabel dibaca SEKALI per permintaan (_mem), dan
+// (2) data yang jarang berubah (Pengaturan, JenisSurat) disimpan di CacheService sehingga
+// permintaan seperti "info" tidak perlu membuka spreadsheet sama sekali.
+let _mem = {};
+function mulaiPermintaan() { _mem = {}; _pengaturan = null; }
+const TABEL_DICACHE = { JenisSurat: true };
+const CACHE_DATA_DETIK = 600; // perubahan manual di Sheet (JenisSurat/Pengaturan) terlihat paling lambat 10 menit
+function hapusCacheData() { CacheService.getScriptCache().removeAll(['data_JenisSurat', 'data_Pengaturan']); }
+function ss() { return _mem.ss || (_mem.ss = SpreadsheetApp.getActiveSpreadsheet()); }
+function sheet(nama) {
+  _mem.sheet = _mem.sheet || {};
+  if (!(nama in _mem.sheet)) _mem.sheet[nama] = ss().getSheetByName(nama);
+  return _mem.sheet[nama];
+}
 
 function galat(pesan) { const e = new Error(pesan); e.pengguna = true; return e; }
 
 function denganKunci(fn) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
-  _pengaturan = null; // baca ulang pengaturan terbaru setelah mendapat kunci
+  // Setelah mendapat kunci, baca ulang data terbaru langsung dari Sheet (bukan dari cache).
+  _pengaturan = null; _mem.data = {};
+  muatPengaturan(true);
   try { return fn(); } finally { lock.releaseLock(); }
 }
 
 /** Akses sederhana ke satu sheet sebagai tabel (baris 1 = judul kolom). */
 function Tabel(nama) {
-  this.sh = ss().getSheetByName(nama);
-  if (!this.sh) throw galat('Sheet "' + nama + '" belum ada. Jalankan fungsi pasang() di editor Apps Script.');
+  this.nama = nama;
   this.kolom = SKEMA[nama];
-  this._data = null;
+  _mem.data = _mem.data || {};
 }
+// Sheet baru dibuka saat benar-benar perlu (data tabel yang dicache tidak memerlukannya).
+Object.defineProperty(Tabel.prototype, 'sh', { get: function () {
+  const sh = sheet(this.nama);
+  if (!sh) throw galat('Sheet "' + this.nama + '" belum ada. Jalankan fungsi pasang() di editor Apps Script.');
+  return sh;
+} });
+Object.defineProperty(Tabel.prototype, '_data', {
+  get: function () { return _mem.data[this.nama] || null; },
+  set: function (v) { _mem.data[this.nama] = v; },
+});
 Tabel.prototype.semua = function () {
   if (this._data) return this._data;
+  const kunciCache = 'data_' + this.nama;
+  if (TABEL_DICACHE[this.nama]) {
+    const c = CacheService.getScriptCache().get(kunciCache);
+    if (c) return (this._data = JSON.parse(c));
+  }
   const n = this.sh.getLastRow() - 1;
   const rows = n > 0 ? this.sh.getRange(2, 1, n, this.kolom.length).getValues() : [];
   this._data = rows.map((r, i) => {
@@ -823,8 +868,13 @@ Tabel.prototype.semua = function () {
     this.kolom.forEach((c, j) => { o[c] = bacaSel(c, r[j]); });
     return o;
   });
+  if (TABEL_DICACHE[this.nama]) {
+    const json = JSON.stringify(this._data);
+    if (json.length < 90000) CacheService.getScriptCache().put(kunciCache, json, CACHE_DATA_DETIK);
+  }
   return this._data;
 };
+Tabel.prototype._berubah = function () { if (TABEL_DICACHE[this.nama]) hapusCacheData(); };
 Tabel.prototype._baris = function (o) { return this.kolom.map((c) => tulisSel(o[c])); };
 Tabel.prototype.tambahBanyak = function (list) {
   if (!list.length) return list;
@@ -839,16 +889,19 @@ Tabel.prototype.tambahBanyak = function (list) {
   });
   this.sh.getRange(awal, 1, list.length, this.kolom.length).setNumberFormat('@').setValues(list.map((o) => this._baris(o)));
   list.forEach((o) => semua.push(o));
+  this._berubah();
   return list;
 };
 Tabel.prototype.tambah = function (o) { return this.tambahBanyak([o])[0]; };
 Tabel.prototype.ubah = function (o) {
   delete o._ubah;
   this.sh.getRange(o._baris, 1, 1, this.kolom.length).setValues([this._baris(o)]);
+  this._berubah();
 };
 Tabel.prototype.hapus = function (o) {
   this.sh.deleteRow(o._baris);
   this._data = null;
+  this._berubah();
 };
 
 /** Tambah baris kosong bila sheet belum cukup panjang. */
@@ -875,34 +928,49 @@ function tulisSel(v) {
 }
 
 let _pengaturan = null;
-function muatPengaturan() {
-  if (_pengaturan) return _pengaturan;
-  _pengaturan = {};
-  const sh = ss().getSheetByName('Pengaturan');
-  if (sh && sh.getLastRow() > 1) {
-    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach((r) => { _pengaturan[String(r[0])] = bacaSel('nilai', r[1]); });
+function muatPengaturan(segar) {
+  if (_pengaturan && !segar) return _pengaturan;
+  if (!segar) {
+    const c = CacheService.getScriptCache().get('data_Pengaturan');
+    if (c) return (_pengaturan = JSON.parse(c));
   }
+  _pengaturan = {};
+  _mem.barisPengaturan = {};
+  const sh = sheet('Pengaturan');
+  const n = sh ? sh.getLastRow() - 1 : 0;
+  if (n > 0) {
+    sh.getRange(2, 1, n, 2).getValues().forEach((r, i) => {
+      _pengaturan[String(r[0])] = bacaSel('nilai', r[1]);
+      _mem.barisPengaturan[String(r[0])] = i + 2;
+    });
+  }
+  _mem.akhirPengaturan = Math.max(1, n + 1);
+  CacheService.getScriptCache().put('data_Pengaturan', JSON.stringify(_pengaturan), CACHE_DATA_DETIK);
   return _pengaturan;
 }
 function pengaturan(k, def) { const v = muatPengaturan()[k]; return v === undefined || v === '' ? def : v; }
 function setPengaturan(k, v) {
-  const sh = ss().getSheetByName('Pengaturan');
-  const n = sh.getLastRow() - 1;
-  const kunci = n > 0 ? sh.getRange(2, 1, n, 1).getValues().map((r) => String(r[0])) : [];
-  const i = kunci.indexOf(k);
-  if (i >= 0) sh.getRange(i + 2, 2).setNumberFormat('@').setValue(String(v));
+  const sh = sheet('Pengaturan');
+  if (!_mem.barisPengaturan) muatPengaturan(true); // posisi baris tiap kunci (dibaca sekali)
+  const b = _mem.barisPengaturan[k];
+  if (b) sh.getRange(b, 2).setNumberFormat('@').setValue(String(v));
   else {
-    pastikanBaris(sh, sh.getLastRow() + 1);
-    sh.getRange(sh.getLastRow() + 1, 1, 1, 2).setNumberFormat('@').setValues([[k, String(v)]]);
+    const akhir = ++_mem.akhirPengaturan;
+    pastikanBaris(sh, akhir);
+    sh.getRange(akhir, 1, 1, 2).setNumberFormat('@').setValues([[k, String(v)]]);
+    _mem.barisPengaturan[k] = akhir;
   }
-  muatPengaturan()[k] = String(v);
+  hapusCacheData();
+  _pengaturan[k] = String(v);
 }
 
 function catatLog(u, suratId, aksi, detail) {
-  const sh = ss().getSheetByName('Log');
+  const sh = sheet('Log');
   if (!sh) return;
-  pastikanBaris(sh, sh.getLastRow() + 1);
-  sh.getRange(sh.getLastRow() + 1, 1, 1, 5).setNumberFormat('@')
+  const akhir = sh.getLastRow() + 1;
+  pastikanBaris(sh, akhir);
+  if (_mem.data) delete _mem.data.Log;
+  sh.getRange(akhir, 1, 1, 5).setNumberFormat('@')
     .setValues([[sekarang(), u ? u.nama : 'Pemohon', suratId ? String(suratId) : '', aksi, tulisSel(detail || '')]]);
 }
 

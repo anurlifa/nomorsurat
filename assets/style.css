@@ -77,3 +77,7 @@ code{background:#eef2ff;padding:1px 6px;border-radius:5px}
 @keyframes putar{to{transform:rotate(360deg)}}
 button[disabled]{opacity:.6;cursor:wait}
 .topbar nav a.aktif{background:rgba(255,255,255,.18);color:#fff}
+
+.tanda-segar{position:fixed;right:16px;bottom:16px;background:#1e293b;color:#fff;font-size:.85rem;padding:8px 14px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.2);opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:50}
+.tanda-segar.tampil{opacity:.92;transform:none}
+.tanda-segar:before{content:"";display:inline-block;width:11px;height:11px;margin-right:8px;vertical-align:-1px;border:2px solid #64748b;border-top-color:#fff;border-radius:50%;animation:putar .8s linear infinite}

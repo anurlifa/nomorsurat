@@ -16,6 +16,10 @@ function hariIniLokal() {
   return d.toISOString().slice(0, 10);
 }
 
+// Aksi yang hanya membaca data. Aksi lain (menyimpan/mengubah) menghapus salinan halaman di browser
+// agar setelah menyimpan, halaman berikutnya selalu memuat data terbaru.
+const AKSI_BACA = ['info', 'cek', 'saya', 'dasbor', 'daftarSurat', 'detailSurat', 'agenda', 'peta', 'tebakJenis', 'jenisDaftar', 'penggunaDaftar', 'pengaturanAmbil'];
+
 async function api(aksi, data = {}) {
   const url = window.API_URL || '';
   if (!/^https?:\/\/|^\//.test(url)) {
@@ -35,7 +39,76 @@ async function api(aksi, data = {}) {
     err.kode = j.kode;
     throw err;
   }
+  if (AKSI_BACA.indexOf(aksi) < 0) hapusSalinan();
   return j.data;
+}
+
+// ---------------------------------------------------------------- SALINAN DI BROWSER
+// Server (Google Apps Script) butuh ±1–3 detik per permintaan. Agar terasa cepat:
+// - "info" (daftar jenis, prodi, batas tanggal) disimpan di browser per hari;
+// - data halaman yang terakhir dibuka ditampilkan seketika, lalu diperbarui di latar belakang.
+function infoTersimpan() {
+  try {
+    const x = JSON.parse(localStorage.getItem('ns_info') || 'null');
+    return x && x.hari_ini === hariIniLokal() ? x : null;
+  } catch (_) { return null; }
+}
+function simpanInfo(info) { try { localStorage.setItem('ns_info', JSON.stringify(info)); } catch (_) { /* penuh/diblokir */ } return info; }
+function lupakanInfo() { localStorage.removeItem('ns_info'); }
+async function ambilInfo() { return simpanInfo(await api('info')); }
+
+function hapusSalinan() {
+  try { Object.keys(sessionStorage).filter((k) => k.indexOf('ns_salin_') === 0).forEach((k) => sessionStorage.removeItem(k)); } catch (_) { /* abaikan */ }
+}
+/**
+ * Tampilkan salinan terakhir (bila ada) seketika, lalu minta data terbaru ke server dan
+ * gambar ulang hanya bila datanya berubah. gambar(data) dipanggil 1–2 kali.
+ */
+async function muatCepat(aksi, data, gambar, saatMemperbarui) {
+  const kunci = 'ns_salin_' + aksi + '_' + JSON.stringify(data || {});
+  let lama = null;
+  try { lama = sessionStorage.getItem(kunci); } catch (_) { /* abaikan */ }
+  if (!lama) {
+    const baru = await api(aksi, data);
+    try { sessionStorage.setItem(kunci, JSON.stringify(baru)); } catch (_) { /* abaikan */ }
+    return gambar(baru);
+  }
+  const hash = location.hash;
+  gambar(JSON.parse(lama));
+  if (saatMemperbarui) saatMemperbarui(true);
+  try {
+    const baru = await api(aksi, data);
+    const teks = JSON.stringify(baru);
+    try { sessionStorage.setItem(kunci, teks); } catch (_) { /* abaikan */ }
+    if (teks !== lama && location.hash === hash) gambar(baru);
+  } finally {
+    if (saatMemperbarui) saatMemperbarui(false);
+  }
+}
+
+/**
+ * Tebak jenis surat dari teks keperluan (sama dengan tebakJenis di Code.gs, dijalankan di browser
+ * agar saran muncul seketika tanpa menunggu server).
+ */
+function tebakJenis(teks, jenisList) {
+  const normal = (x) => ' ' + String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const t = normal(teks);
+  let terbaik = null;
+  jenisList.filter((j) => j.aktif === 1).forEach((j) => {
+    let skor = 0;
+    const cocok = [];
+    String(j.kata_kunci || '').split(',').forEach((k) => {
+      let kata = k.trim(), bobot = 0;
+      const m = kata.match(/^(.*?)\s*\*\s*(\d+)$/);
+      if (m) { kata = m[1]; bobot = Number(m[2]); }
+      const kn = normal(kata);
+      if (!kn.trim() || t.indexOf(kn) < 0) return;
+      skor += bobot || (1 + 2 * (kn.trim().split(' ').length - 1));
+      cocok.push(kata);
+    });
+    if (skor > 0 && (!terbaik || skor > terbaik.skor)) terbaik = { jenis: j, skor: skor, cocok: cocok };
+  });
+  return terbaik;
 }
 
 function labelStatus(s) {

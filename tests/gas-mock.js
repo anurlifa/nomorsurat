@@ -62,6 +62,21 @@ function buatKonteks(opsi = {}) {
     setSpreadsheetTimeZone: () => {},
   };
   const cache = new Map();
+  // Penghitung panggilan layanan Google (untuk mengukur beban tiap aksi).
+  const hitung = {};
+  const catat = (k) => { hitung[k] = (hitung[k] || 0) + 1; };
+  const asli = new WeakMap(); // proxy -> objek asli (agar perbandingan identitas tetap benar)
+  const pantau = (obj, awalan) => { const px = new Proxy(obj, {
+    get(t, k) {
+      const v = t[k];
+      if (typeof v !== 'function' || String(k).startsWith('_')) return v;
+      return (...a) => {
+        catat(awalan + '.' + String(k));
+        const h = v.apply(t, a.map((x) => (x && typeof x === 'object' && asli.has(x) ? asli.get(x) : x)));
+        return h && typeof h === 'object' && !Array.isArray(h) && h !== t ? pantau(h, k === 'getRange' ? 'Range' : 'Sheet') : h;
+      };
+    },
+  }); asli.set(px, obj); return px; };
   const jam = { sekarang: opsi.sekarang || null }; // 'YYYY-MM-DD' untuk memalsukan hari ini
   const RealDate = Date;
   class FakeDate extends RealDate {
@@ -78,9 +93,18 @@ function buatKonteks(opsi = {}) {
   const ctx = {
     console, JSON, Math, Number, String, Object, Array, Error, isNaN, Infinity, Intl,
     Date: FakeDate,
-    SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    CacheService: { getScriptCache: () => ({ get: (k) => (cache.has(k) ? cache.get(k) : null), put: (k, v) => cache.set(k, v), remove: (k) => cache.delete(k) }) },
+    SpreadsheetApp: { getActiveSpreadsheet: () => { catat('SpreadsheetApp.getActiveSpreadsheet'); return pantau(spreadsheet, 'Spreadsheet'); } },
+    LockService: { getScriptLock: () => ({ waitLock() { catat('Lock.waitLock'); }, releaseLock() {} }) },
+    CacheService: { getScriptCache: () => ({
+      get: (k) => { catat('Cache.get'); return cache.has(k) ? cache.get(k) : null; },
+      getAll: (ks) => { catat('Cache.getAll'); const o = {}; ks.forEach((k) => { if (cache.has(k)) o[k] = cache.get(k); }); return o; },
+      put: (k, v) => { catat('Cache.put'); cache.set(k, v); },
+      putAll: (o) => { catat('Cache.putAll'); Object.keys(o).forEach((k) => cache.set(k, o[k])); },
+      remove: (k) => { catat('Cache.remove'); cache.delete(k); },
+      removeAll: (ks) => { catat('Cache.removeAll'); ks.forEach((k) => cache.delete(k)); },
+    }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => { catat('Props.get'); return cache.get('prop_' + k) || null; },
+      setProperty: (k, v) => { catat('Props.set'); cache.set('prop_' + k, String(v)); } }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ setMimeType() { return this; }, getContent: () => s }) },
     Utilities: {
       formatDate: fmt,
@@ -95,7 +119,8 @@ function buatKonteks(opsi = {}) {
   vm.runInContext(kode + '\n;globalThis.__api = { pasang, doPost, doGet, proses, hitungAlokasi, formatNomor, tebakJenis, SKEMA, KATA_KUNCI_AWAL };', ctx);
   const api = ctx.__api;
   return {
-    api, jam, spreadsheet,
+    api, jam, spreadsheet, hitung,
+    nolkanHitung() { Object.keys(hitung).forEach((k) => delete hitung[k]); },
     panggil(body) { // seperti fetch dari browser
       const out = api.doPost({ postData: { contents: JSON.stringify(body) } });
       return JSON.parse(out.getContent());

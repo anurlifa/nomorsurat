@@ -35,15 +35,27 @@
 <script>
 (async () => {
   const pesan = document.getElementById('pesan');
-  try {
-    const info = await api('info');
+  const form = document.getElementById('form');
+  let disentuh = false;
+  form.addEventListener('input', () => { disentuh = true; }, { once: true });
+  const gambar = (info) => {
     document.getElementById('kolom').innerHTML = formSuratHtml(info, {}, { tanpaJenis: true });
     document.getElementById('format').innerHTML = `Format nomor: <code>nomorUrut/${esc(info.kode_universitas)}/${esc(info.kode_fakultas)}/jenisSurat/tahun</code>`;
-    document.getElementById('form').classList.remove('hidden');
-  } catch (e) {
-    pesan.innerHTML = alertHtml(esc(e.message));
-  } finally {
+    form.classList.remove('hidden');
     document.getElementById('memuat').classList.add('hidden');
+  };
+  // Formulir langsung tampil dari salinan hari ini (bila ada), lalu diperbarui diam-diam.
+  const lama = infoTersimpan();
+  if (lama) gambar(lama);
+  try {
+    const info = await ambilInfo();
+    if (!lama) gambar(info);
+    else if (JSON.stringify(info) !== JSON.stringify(lama)) {
+      if (!disentuh) gambar(info);
+      else { const tg = form.querySelector('[name=tanggal_surat]'); if (tg) tg.max = info.batas_tanggal || info.hari_ini; }
+    }
+  } catch (e) {
+    if (!lama) { pesan.innerHTML = alertHtml(esc(e.message)); document.getElementById('memuat').classList.add('hidden'); }
   }
   document.getElementById('form').addEventListener('submit', async (ev) => {
     ev.preventDefault();

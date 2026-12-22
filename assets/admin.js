@@ -26,21 +26,25 @@ function pasangTebakJenis(form) {
   const sel = form.querySelector('[name=jenis_id]'), ket = form.querySelector('[name=keperluan]');
   const saran = document.getElementById('saran-jenis');
   if (!sel || !ket) return;
-  let manual = false, waktu = null, urut = 0;
+  let manual = false, waktu = null;
   sel.addEventListener('change', () => { manual = true; });
   ket.addEventListener('input', () => {
     clearTimeout(waktu);
-    waktu = setTimeout(async () => {
+    // Dihitung langsung di browser (tanpa server) memakai kata kunci dari INFO.jenis.
+    waktu = setTimeout(() => {
       if (manual || ket.value.trim().length < 4) return;
-      const ke = ++urut;
-      try {
-        const t = await api('tebakJenis', { keperluan: ket.value, tujuan: (form.querySelector('[name=tujuan]') || {}).value || '' });
-        if (ke !== urut || manual) return;
-        if (t) { sel.value = String(t.jenis_id); saran.textContent = 'Saran otomatis: ' + t.kode + ' — ' + t.uraian + ' (kata cocok: ' + t.cocok.join(', ') + '). Ubah bila kurang tepat.'; }
-        else saran.textContent = 'Tidak ada kata kunci yang cocok — pilih jenis surat secara manual.';
-      } catch (_) { /* abaikan */ }
-    }, 700);
+      const t = tebakJenis(ket.value + ' ' + ((form.querySelector('[name=tujuan]') || {}).value || ''), INFO.jenis);
+      if (t) { sel.value = String(t.jenis.id); saran.textContent = 'Saran otomatis: ' + t.jenis.kode + ' — ' + t.jenis.uraian + ' (kata cocok: ' + t.cocok.join(', ') + '). Ubah bila kurang tepat.'; }
+      else saran.textContent = 'Tidak ada kata kunci yang cocok — pilih jenis surat secara manual.';
+    }, 250);
   });
+}
+
+/** Tanda kecil "memperbarui…" saat halaman yang tampil dari salinan sedang dimuat ulang dari server. */
+function tandaSegar(aktif) {
+  let el = document.getElementById('tanda-segar');
+  if (!el) { el = Object.assign(document.createElement('div'), { id: 'tanda-segar', className: 'tanda-segar', textContent: 'Memperbarui data…' }); document.body.appendChild(el); }
+  el.classList.toggle('tampil', !!aktif);
 }
 
 function pergi(hash) { if (location.hash === hash) rute(); else location.hash = hash; }
@@ -73,7 +77,12 @@ async function rute() {
     peta: halPeta, jenis: halJenis, pengguna: halPengguna, pengaturan: halPengaturan, akun: halAkun }[hal.split('?')[0]] || halDasbor;
   isi.innerHTML = '<div class="memuat">Memuat…</div>';
   try {
-    if (SAYA && !INFO) INFO = await api('info');
+    if (SAYA && !INFO) {
+      INFO = infoTersimpan();
+      // Salinan hari ini dipakai langsung, lalu diperbarui diam-diam sekali per pembukaan halaman.
+      if (INFO) ambilInfo().then((i) => { INFO = i; }).catch(() => {});
+      else INFO = await ambilInfo();
+    }
     await halaman(arg, new URLSearchParams(hal.split('?')[1] || ''));
   } catch (e) {
     if (e.kode === 'SESI') return keluar(e.message);
@@ -108,6 +117,7 @@ async function halLogin() {
     <div class="aksi"><button class="btn btn-utama">Masuk</button> <a href="index.html">← Halaman pemohon</a></div></form></div>`;
   saatKirim(document.getElementById('f'), async (d) => {
     const r = await api('login', d);
+    if (r.info) INFO = simpanInfo(r.info); // server mengirim info sekaligus saat login (hemat satu permintaan)
     localStorage.setItem('ns_token', r.token);
     localStorage.setItem('ns_pengguna', JSON.stringify(r.pengguna));
     SAYA = r.pengguna;
@@ -117,8 +127,11 @@ async function halLogin() {
 
 // ---------------------------------------------------------------- DASBOR
 async function halDasbor() {
-  const d = await api('dasbor');
-  isi.innerHTML = `<h1>Dasbor</h1>${ambilFlash()}
+  const fl = ambilFlash();
+  await muatCepat('dasbor', {}, (d) => gambarDasbor(d, fl), tandaSegar);
+}
+function gambarDasbor(d, fl) {
+  isi.innerHTML = `<h1>Dasbor</h1>${fl}
   ${d.belum_mulai && SAYA.peran === 'admin' ? alertHtml(`Belum ada nomor yang diterbitkan pada tahun ${d.tahun}. Periksa <a href="#pengaturan">tanggal mulai &amp; nomor awal</a> penomoran tahun ini sebelum menerbitkan nomor pertama (saat ini mulai <b>${tglIndo(d.mulai)}</b> dari nomor <b>${d.nomor_awal}</b>).`, 'info') : ''}
   <div class="stat-grid">
     <div class="stat"><span>${d.menunggu.length}</span>Permohonan menunggu</div>
@@ -142,7 +155,9 @@ async function halDasbor() {
 // ---------------------------------------------------------------- DAFTAR PERMOHONAN
 async function halDaftar(_, q) {
   const status = q.get('status') || 'menunggu', cari = q.get('q') || '';
-  const list = await api('daftarSurat', { status, q: cari });
+  await muatCepat('daftarSurat', { status, q: cari }, (list) => gambarDaftar(list, status, cari), tandaSegar);
+}
+function gambarDaftar(list, status, cari) {
   const pil = { menunggu: 'Menunggu', disetujui: 'Disetujui', ditolak: 'Ditolak', dibatalkan: 'Dibatalkan', semua: 'Semua' };
   isi.innerHTML = `<h1>Permohonan Nomor Surat</h1>
   <form class="card inline-form" id="f">
@@ -231,7 +246,9 @@ async function halBuat() {
 // ---------------------------------------------------------------- BUKU AGENDA
 async function halAgenda(_, q) {
   const f = { tahun: q.get('tahun') || INFO.hari_ini.slice(0, 4), bulan: q.get('bulan') || '0', prodi: q.get('prodi') || '', jenis_id: q.get('jenis_id') || '0' };
-  const d = await api('agenda', f);
+  await muatCepat('agenda', f, (d) => gambarAgenda(d, f), tandaSegar);
+}
+function gambarAgenda(d, f) {
   const opsi = (list, val) => list.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(t)}</option>`).join('');
   isi.innerHTML = `<h1>Buku Agenda Surat Keluar</h1>
   <form class="card inline-form" id="f">
@@ -263,7 +280,9 @@ async function halAgenda(_, q) {
 async function halPeta(_, q) {
   const tahun = Number(q.get('tahun')) || Number(INFO.hari_ini.slice(0, 4));
   const bulan = Number(q.get('bulan')) || Number(INFO.hari_ini.slice(5, 7));
-  const list = await api('peta', { tahun, bulan });
+  await muatCepat('peta', { tahun, bulan }, (list) => gambarPeta(list, tahun, bulan), tandaSegar);
+}
+function gambarPeta(list, tahun, bulan) {
   const perHari = {};
   list.forEach((s) => { (perHari[s.tanggal] = perHari[s.tanggal] || []).push(s); });
   const pakai = list.filter((s) => s.status === 'terpakai').length;
@@ -343,7 +362,7 @@ async function halJenis(id) {
   pasangUrutJenis(list);
   saatKirim(document.getElementById('f'), async (d) => {
     await api('jenisSimpan', { data: Object.assign(d, { aktif: !!d.aktif }) });
-    INFO = null;
+    INFO = null; lupakanInfo();
     flash('Jenis surat disimpan.');
     pergi('#jenis');
   });
@@ -393,7 +412,7 @@ function pasangUrutJenis(list) {
   tombol.onclick = async () => {
     try {
       await sibuk(tombol, () => api('jenisUrutkan', { ids: urutan() }));
-      INFO = null;
+      INFO = null; lupakanInfo();
       flash('Urutan jenis surat disimpan.');
       rute();
     } catch (err) { alert(err.message); }
@@ -470,7 +489,7 @@ async function halPengaturan() {
       izinkan_sisipan: !!d.izinkan_sisipan, izinkan_besok: !!d.izinkan_besok,
       tahun: p.tahun.map((t) => ({ tahun: t.tahun, mulai: d['mulai_' + t.tahun] || t.mulai, nomor_awal: Number(d['nomor_awal_' + t.tahun]) })),
     } });
-    INFO = null;
+    INFO = null; lupakanInfo();
     flash('Pengaturan disimpan.');
     pergi('#pengaturan');
   });

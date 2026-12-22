@@ -77,6 +77,8 @@ Versi: **Versi baru** → **Terapkan**. URL tetap sama, `config.js` tidak perlu 
 
 ## Catatan penting
 - **Jangan mengubah/menghapus baris di tab `SlotNomor` dan `Surat` secara manual** — gunakan aplikasi.
+- Agar cepat, data **Pengaturan** dan **JenisSurat** disimpan sementara (cache) di server selama 10 menit. Perubahan lewat aplikasi langsung berlaku; perubahan yang diketik langsung di Google Sheet baru terlihat paling lambat 10 menit kemudian.
+- Browser menyimpan salinan daftar jenis surat (per hari) dan halaman yang terakhir dibuka, sehingga halaman tampil seketika lalu diperbarui di latar belakang (muncul tanda "Memperbarui data…" di pojok kanan bawah).
   Kode jenis surat sebaiknya juga diubah lewat menu *Jenis Surat*.
 - Cadangan data: **File → Buat salinan** pada Google Sheet secara berkala.
 - Respons pertama bisa butuh 2–5 detik (Apps Script "bangun" dulu); berikutnya lebih cepat.

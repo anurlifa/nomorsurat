@@ -276,5 +276,24 @@ cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
   cek('dekan tidak boleh mengurutkan', ku.panggil({ aksi: 'jenisUrutkan', token: td, ids: baru }).ok, false);
 }
 
+// --- penebak jenis di browser (assets/app.js) harus sama dengan di server ---
+{
+  const vm = require('vm'), fs = require('fs'), path = require('path');
+  const ctxB = { window: {}, localStorage: { getItem: () => null }, sessionStorage: {}, location: {}, console };
+  vm.createContext(ctxB);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'assets', 'app.js'), 'utf8') + ';globalThis.__t = tebakJenis;', ctxB);
+  const kb = buatKonteks({ sekarang: '2026-12-16' }); kb.api.pasang();
+  const jenisB = kb.panggil({ aksi: 'info' }).data.jenis;
+  const kalimat = ['Surat tugas penguji skripsi a.n. Rudi', 'Undangan rapat koordinasi', 'ST pembimbing PKM', 'Kepanitiaan PMB dosen', 'Peminjaman aula',
+    'Keterangan aktif kuliah', 'Narasumber pelatihan', 'Reviewer jurnal', 'Juri lomba', 'tidak ada yang cocok xyz', 'HAKI', 'KKN tematik'];
+  const beda = kalimat.filter((k) => {
+    const a = kb.api.tebakJenis(k, jenisB), b = ctxB.__t(k, jenisB);
+    return (a ? a.jenis.kode + a.skor : '-') !== (b ? b.jenis.kode + b.skor : '-');
+  });
+  cek('tebakJenis browser = server', beda, []);
+  const lg = kb.panggil({ aksi: 'login', username: 'admin', password: 'admin123' }).data;
+  cek('login mengirim info', [lg.info.jenis.length, lg.info.hari_ini], [jenisB.length, '2026-12-16']);
+}
+
 console.log(gagal ? `\n${gagal} pengujian GAGAL` : '\nSemua pengujian lulus');
 process.exit(gagal ? 1 : 0);
