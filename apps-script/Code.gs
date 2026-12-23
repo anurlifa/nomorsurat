@@ -1309,13 +1309,24 @@ function gantiPenandaXml(xml, nilai) {
   });
   return { xml: out + xml.slice(pos), penanda: ditemukan };
 }
+/** Buka isi .docx (ZIP). Apps Script hanya mau membuka blob bertipe application/zip. */
+function bukaDocx(blob) {
+  let isi;
+  try {
+    isi = Utilities.unzip(Utilities.newBlob(blob.getBytes(), 'application/zip', 'template.zip'));
+  } catch (e) {
+    throw galat('File bukan dokumen Word (.docx) yang valid. Simpan ulang dari Word sebagai "Dokumen Word (*.docx)" lalu unggah lagi. (' + e.message + ')');
+  }
+  if (!isi.some((b) => b.getName() === 'word/document.xml')) {
+    throw galat('File bukan dokumen Word (.docx) yang valid: isi dokumen tidak ditemukan. Simpan ulang dari Word sebagai "Dokumen Word (*.docx)" lalu unggah lagi.');
+  }
+  return isi;
+}
 function bagianTeksDocx(nama) { return /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(nama); }
 /** Daftar penanda di template (urut kemunculan). */
 function daftarPenandaDocx(blob) {
   const semua = [];
-  let isi;
-  try { isi = Utilities.unzip(blob); } catch (e) { throw galat('File bukan dokumen Word (.docx) yang valid.'); }
-  if (!isi.some((b) => b.getName() === 'word/document.xml')) throw galat('File bukan dokumen Word (.docx) yang valid.');
+  const isi = bukaDocx(blob);
   isi.filter((b) => bagianTeksDocx(b.getName())).forEach((b) => {
     gantiPenandaXml(b.getDataAsString('UTF-8'), null).penanda.forEach((k) => { if (semua.indexOf(k) < 0) semua.push(k); });
   });
@@ -1323,7 +1334,7 @@ function daftarPenandaDocx(blob) {
 }
 /** Isi template .docx → blob .docx baru. */
 function isiDocx(blob, nilai) {
-  const isi = Utilities.unzip(blob).map((b) => {
+  const isi = bukaDocx(blob).map((b) => {
     if (!bagianTeksDocx(b.getName())) return b;
     return Utilities.newBlob(gantiPenandaXml(b.getDataAsString('UTF-8'), nilai).xml, 'application/xml', b.getName());
   });

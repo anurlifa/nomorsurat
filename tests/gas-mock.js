@@ -194,7 +194,8 @@ function buatKonteks(opsi = {}) {
       base64Encode: (b) => Buffer.from(b.map((x) => x & 255)).toString('base64'),
       base64Decode: (t) => Array.from(Buffer.from(t, 'base64')).map((x) => (x > 127 ? x - 256 : x)),
       newBlob: (data, tipe, nama) => buatBlob(Buffer.isBuffer(data) ? data : typeof data === 'string' ? Buffer.from(data, 'utf8') : Buffer.from(data.map((x) => x & 255)), tipe, nama),
-      unzip: (blob) => bacaZip(blob.buf).map((f) => buatBlob(f.data, '', f.nama)),
+      // Seperti aslinya: Utilities.unzip menolak blob yang tipenya bukan application/zip.
+      unzip: (blob) => { if (blob.tipe !== 'application/zip') throw new Error('Invalid argument: blob'); return bacaZip(blob.buf).map((f) => buatBlob(f.data, '', f.nama)); },
       zip: (blobs, nama) => buatBlob(tulisZip(blobs.map((b) => ({ nama: b.getName(), data: b.buf }))), 'application/zip', nama),
     },
     DriveApp: {

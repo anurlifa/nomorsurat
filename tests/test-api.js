@@ -451,7 +451,7 @@ cek('pengaturan 2026 terkunci', A('pengaturanAmbil').tahun.length, 2);
   const J3 = Object.fromEntries(P3({ aksi: 'info' }).jenis.map((j) => [j.kode, j.id]));
   const berkas = fs.readFileSync(path.join(__dirname, 'contoh', 'Template Surat Tugas HaKI.docx'));
   cek('bukan .docx ditolak', C3('templateSimpan', { data: { nama: 'X', file_base64: 'aGFsbw==', file_nama: 'x.pdf' } }).galat, 'Template harus berupa file Word .docx.');
-  cek('docx rusak ditolak', C3('templateSimpan', { data: { nama: 'X', file_base64: 'aGFsbw==', file_nama: 'x.docx' } }).galat, 'File bukan dokumen Word (.docx) yang valid.');
+  cek('docx rusak ditolak', /^File bukan dokumen Word \(\.docx\) yang valid/.test(C3('templateSimpan', { data: { nama: 'X', file_base64: 'aGFsbw==', file_nama: 'x.docx' } }).galat), true);
   const tid = A3('templateSimpan', { data: { nama: 'Surat Tugas HaKI / Paten', jenis_id: J3['AK.IIId'], file_base64: berkas.toString('base64'), file_nama: 'haki.docx' } }).id;
   const tpl = A3('templateDaftar')[0];
   cek('penanda terbaca dari template', tpl.isian_semua.map((f) => f.kunci + ':' + f.tipe), ['NOMOR:otomatis', 'TAHUN:otomatis', 'NAMA DOSEN DAN GELAR:teks', 'NIDN DOSEN:teks', 'PANGKAT:teks', 'GOLONGAN:teks',
